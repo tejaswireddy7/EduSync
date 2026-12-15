@@ -6,6 +6,7 @@ import {
   UserProfile,
 } from "./recommender";
 import { recommendationsApi, surveyApi } from "./api";
+import { applyAccurateCourseDurations } from "./course-catalog";
 import { supabase } from "./supabase";
 import {
   fetchDBProfile,
@@ -195,18 +196,22 @@ if (typeof window !== "undefined" && window.localStorage) {
 
         const savedEnrolled = window.localStorage.getItem(`enrolled_courses_${lastUserId}`);
         if (savedEnrolled) {
-          state.enrolledCourses = JSON.parse(savedEnrolled);
+          state.enrolledCourses = applyAccurateCourseDurations(JSON.parse(savedEnrolled));
         }
 
         const savedSuggested = window.localStorage.getItem(`suggested_courses_${lastUserId}`);
         if (savedSuggested) {
-          state.suggestedCourses = JSON.parse(savedSuggested);
+          state.suggestedCourses = applyAccurateCourseDurations(JSON.parse(savedSuggested));
         }
 
         const savedRecs = window.localStorage.getItem(`recommendations_${lastUserId}`);
         if (savedRecs) {
           try {
-            state.recommendations = JSON.parse(savedRecs);
+            const parsedRecs = JSON.parse(savedRecs);
+            if (parsedRecs?.courses) {
+              parsedRecs.courses = applyAccurateCourseDurations(parsedRecs.courses);
+            }
+            state.recommendations = parsedRecs;
           } catch (e) {}
         }
       } catch (e) {}
@@ -250,8 +255,8 @@ export function useDashboardStore() {
       let hydratedToken = null;
       let hydratedSurveyCompleted = false;
       let hydratedSurveyAnswers = null;
-      let hydratedEnrolled = [];
-      let hydratedSuggested = [];
+      let hydratedEnrolled: any[] = [];
+      let hydratedSuggested: any[] = [];
       let hydratedRecs = null;
 
       const lastUserId = window.localStorage.getItem("last_logged_in_user_id");
@@ -289,21 +294,25 @@ export function useDashboardStore() {
         const savedEnrolled = window.localStorage.getItem(`enrolled_courses_${lastUserId}`);
         if (savedEnrolled) {
           try {
-            hydratedEnrolled = JSON.parse(savedEnrolled);
+            hydratedEnrolled = applyAccurateCourseDurations(JSON.parse(savedEnrolled));
           } catch (e) {}
         }
 
         const savedSuggested = window.localStorage.getItem(`suggested_courses_${lastUserId}`);
         if (savedSuggested) {
           try {
-            hydratedSuggested = JSON.parse(savedSuggested);
+            hydratedSuggested = applyAccurateCourseDurations(JSON.parse(savedSuggested));
           } catch (e) {}
         }
 
         const savedRecs = window.localStorage.getItem(`recommendations_${lastUserId}`);
         if (savedRecs) {
           try {
-            hydratedRecs = JSON.parse(savedRecs);
+            const parsedRecs = JSON.parse(savedRecs);
+            if (parsedRecs?.courses) {
+              parsedRecs.courses = applyAccurateCourseDurations(parsedRecs.courses);
+            }
+            hydratedRecs = parsedRecs;
           } catch (e) {}
         }
       }
@@ -845,20 +854,21 @@ export function useDashboardStore() {
       updateState({ isLoadingRecommendations: true });
 
       const overlayProgress = (coursesList: any[]) => {
+        const normalizedCourses = applyAccurateCourseDurations(coursesList);
         if (typeof window !== "undefined" && window.localStorage) {
           const email = state.user?.email || "guest";
           const savedProgress = window.localStorage.getItem(`courses_progress_${email}`);
           if (savedProgress) {
             try {
               const progressMap = JSON.parse(savedProgress);
-              return coursesList.map((c) => ({
+              return normalizedCourses.map((c) => ({
                 ...c,
                 progress: progressMap[c.title] !== undefined ? progressMap[c.title] : c.progress,
               }));
             } catch (e) {}
           }
         }
-        return coursesList;
+        return normalizedCourses;
       };
 
       const sessionData = await supabase.auth.getSession();

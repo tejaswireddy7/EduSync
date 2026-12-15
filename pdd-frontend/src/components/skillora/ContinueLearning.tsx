@@ -20,6 +20,7 @@ import { useNavigation } from "@react-navigation/native";
 import { useDashboardStore, themeColors } from "../../lib/store";
 import { supabase } from "../../lib/supabase";
 import { fetchDBCourses } from "../../lib/supabase-db";
+import { getCourseDurationLabel } from "../../lib/course-catalog";
 import { BootstrapIcon } from "../ui/BootstrapIcon";
 
 const COURSE_IMAGES: Record<string, string> = {
@@ -167,7 +168,9 @@ export function ContinueLearning() {
               <View style={[styles.cardBody, { backgroundColor: currentColors.card }]}>
                 <View style={styles.metaRow}>
                   <BootstrapIcon name="clock" size={12} color={currentColors.subtext} />
-                  <Text style={[styles.metaText, { color: currentColors.subtext }]}>{c.time}</Text>
+                  <Text style={[styles.metaText, { color: currentColors.subtext }]}>
+                    {getCourseDurationLabel(c.title, c.time)}
+                  </Text>
                   <View style={[styles.dot, { backgroundColor: currentColors.border }]} />
                   <Text style={[styles.metaText, { color: currentColors.subtext }]}>
                     {c.difficulty}
@@ -235,7 +238,7 @@ export function ContinueLearning() {
                   <View style={styles.metaRow}>
                     <BootstrapIcon name="clock" size={12} color={currentColors.subtext} />
                     <Text style={[styles.metaText, { color: currentColors.subtext }]}>
-                      {c.time}
+                      {getCourseDurationLabel(c.title, c.time)}
                     </Text>
                     <View style={[styles.dot, { backgroundColor: currentColors.border }]} />
                     <Text style={[styles.metaText, { color: currentColors.subtext }]}>
@@ -403,7 +406,7 @@ export function ContinueLearning() {
                         >
                           <Text style={styles.modalCardDuration}>
                             <BootstrapIcon name="clock" size={12} color="#ffffffaa" />{" "}
-                            {c.time || "10 hrs"}
+                            {getCourseDurationLabel(c.title, c.time || "3 hrs")}
                           </Text>
                           {c.progress > 0 && (
                             <Text

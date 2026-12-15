@@ -1,5 +1,11 @@
 import { supabase } from "./supabase";
 import {
+  applyAccurateCourseDurations,
+  formatDurationFromSeconds,
+  getCourseVideoModules,
+  resolveCourseCatalogTitle,
+} from "./course-catalog";
+import {
   getRecommendations,
   RecommendationOutput,
   SurveyAnswers,
@@ -222,7 +228,7 @@ export async function fetchDBCourses(
         seen.add(key);
         return true;
       });
-      return uniqueCourses as DBCourse[];
+      return applyAccurateCourseDurations(uniqueCourses) as DBCourse[];
     }
   } catch (e) {
     logError("fetchDBCourses", e);
@@ -230,7 +236,7 @@ export async function fetchDBCourses(
 
   // Fallback to local getRecommendations courses
   const local = getRecommendations(focusDomain as any, proficiency as any);
-  return local.courses as DBCourse[];
+  return applyAccurateCourseDurations(local.courses) as DBCourse[];
 }
 
 // 4. Fetch Resources
@@ -2763,6 +2769,8 @@ export interface DBSection {
   title: string;
   startSec: number;
   duration: string;
+  videoUrl?: string;
+  durationSec?: number;
   quiz: {
     question: string;
     options: string[];
@@ -3449,6 +3457,55 @@ function normalizeCourseTitle(title: string): string {
   return mapping[title] || title;
 }
 
+function enrichSectionsWithVerifiedVideos(
+  courseTitle: string,
+  baseSections: DBSection[],
+): DBSection[] {
+  const modules = getCourseVideoModules(courseTitle);
+  if (!modules || modules.length === 0) return baseSections;
+
+  if (modules.length > 1) {
+    return modules.map((mod, idx) => {
+      const baseQuiz = baseSections[idx % baseSections.length]?.quiz || {
+        question: `Which core concept is covered in "${mod.title}"?`,
+        options: [
+          "Architecture, setup, and core patterns",
+          "Deprecated syntax only",
+          "Unrelated tooling",
+          "Static mock data only",
+        ],
+        correctAnswer: 0,
+      };
+      return {
+        title: mod.title,
+        startSec: mod.startSec ?? 0,
+        duration: formatDurationFromSeconds(mod.durationSec),
+        durationSec: mod.durationSec,
+        videoUrl: mod.videoUrl,
+        quiz: baseQuiz,
+      };
+    });
+  }
+
+  // Single long video (>= 3 hrs): distribute timestamps & durations across the real video length
+  const primary = modules[0];
+  const count = Math.max(baseSections.length, 1);
+  const chunkSec = Math.floor(primary.durationSec / count);
+
+  return baseSections.map((sect, idx) => {
+    const startSec = idx * chunkSec;
+    const isLast = idx === count - 1;
+    const segSec = isLast ? primary.durationSec - startSec : chunkSec;
+    return {
+      ...sect,
+      startSec,
+      duration: formatDurationFromSeconds(segSec),
+      durationSec: segSec,
+      videoUrl: primary.videoUrl,
+    };
+  });
+}
+
 export async function fetchDBCourseSections(courseTitle: string): Promise<DBSection[]> {
   try {
     const { data, error } = await supabase
@@ -3459,21 +3516,24 @@ export async function fetchDBCourseSections(courseTitle: string): Promise<DBSect
 
     if (error) throw error;
     if (data && data.length > 0) {
-      return data.map((item) => ({
+      const dbSections = data.map((item) => ({
         title: item.title,
         startSec: item.start_sec,
         duration: item.duration,
         quiz: typeof item.quiz === "string" ? JSON.parse(item.quiz) : item.quiz,
       }));
+      return enrichSectionsWithVerifiedVideos(courseTitle, dbSections);
     }
   } catch (e) {
     console.warn("fetchDBCourseSections failed. Falling back to local data. Reason:", e);
   }
 
   // Local fallback
-  const normalized = normalizeCourseTitle(courseTitle);
-  return (COURSE_SECTIONS_FALLBACK[normalized] ||
-    generateDynamicCourseSections(courseTitle)) as DBSection[];
+  const resolved = resolveCourseCatalogTitle(courseTitle);
+  const normalized = normalizeCourseTitle(resolved);
+  const baseSections = (COURSE_SECTIONS_FALLBACK[normalized] ||
+    generateDynamicCourseSections(resolved)) as DBSection[];
+  return enrichSectionsWithVerifiedVideos(resolved, baseSections);
 }
 
 export async function fetchDBCourseMaterials(

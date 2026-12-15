@@ -15,135 +15,53 @@ import {
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useDashboardStore } from "../lib/store";
 import { supabase } from "../lib/supabase";
+import {
+  getCourseDurationLabel,
+  getCourseTotalDurationSeconds,
+  getCourseVideoModules,
+  getPrimaryCourseVideoUrl,
+  resolveCourseCatalogTitle,
+} from "../lib/course-catalog";
 import { useNavigate } from "@tanstack/react-router";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { WebView } from "react-native-webview";
 
 function normalizeCourseTitle(title: string): string {
-  const mapping: Record<string, string> = {
-    // Frontend aliases
-    "HTML & CSS Fundamentals": "HTML5, CSS3, & Modern Grid",
-    "JavaScript Essentials": "JavaScript Fundamentals & DOM",
-    "Responsive Web Design": "Tailwind CSS & Responsive Layouts",
-    "React.js Fundamentals": "Intro to React & Component States",
-    "TypeScript for React": "TypeScript Essentials for Web",
-    "State Management with Redux": "React Router & Global Context",
-    "Next.js & Server Components": "React Router & Global Context",
-    "Advanced TypeScript Patterns": "TypeScript Essentials for Web",
-    "Performance Optimization": "Intro to React & Component States",
-
-    // Backend aliases
-    "Node.js & Express Basics": "Intro to Node.js & REST API",
-    "REST API Design": "Basics of Routing & HTTP Methods",
-    "Database Basics (SQL)": "SQL Fundamentals & Relational DBs",
-    "Authentication & Authorization": "Intro to Node.js & REST API",
-    "PostgreSQL Advanced": "PostgreSQL Queries & Optimization",
-    "API Testing & Documentation": "Intro to Node.js & REST API",
-    "Microservices Architecture": "Java Spring Boot Microservices",
-    "Message Queues & Event Streaming": "Java Spring Boot Microservices",
-    "DevOps & Deployment": "Java Spring Boot Microservices",
-
-    // Mobile aliases
-    "React Native Basics": "React Native & Expo Ecosystem",
-    "Mobile UI/UX Principles": "React Native & Expo Ecosystem",
-    "Mobile Navigation & Routing": "React Native & Expo Ecosystem",
-    "Native Modules & Bridging": "React Native & Expo Ecosystem",
-    "Mobile App Performance": "React Native & Expo Ecosystem",
-    "Offline-First Architecture": "React Native & Expo Ecosystem",
-    "Cross-Platform Optimization": "React Native & Expo Ecosystem",
-    "Mobile Security Best Practices": "React Native & Expo Ecosystem",
-    "App Store Deployment & Analytics": "React Native & Expo Ecosystem",
-
-    // AI aliases
-    "Python for AI/ML": "Python Fundamentals & Packages",
-    "Machine Learning Fundamentals": "Neural Networks with PyTorch",
-    "Data Science Essentials": "Pandas & Numpy Data Wrangling",
-    "TensorFlow & Keras": "Neural Networks with PyTorch",
-    "NLP & Text Processing": "Neural Networks with PyTorch",
-    "Computer Vision Basics": "Neural Networks with PyTorch",
-    "Advanced Neural Networks": "Neural Networks with PyTorch",
-    "Generative AI & LLMs": "Neural Networks with PyTorch",
-    "ML Model Production & MLOps": "Neural Networks with PyTorch",
-  };
-
-  return mapping[title] || title;
+  return resolveCourseCatalogTitle(title);
 }
 
-const COURSE_VIDEO_MAP: Record<string, string> = {
-  // Frontend
-  "HTML5, CSS3, & Modern Grid": "https://www.youtube.com/embed/0xMQfnTU6oo",
-  "JavaScript Fundamentals & DOM": "https://www.youtube.com/embed/hdI2bqOjy3c",
-  "Intro to React & Component States": "https://www.youtube.com/embed/Ke90Tje7VS0",
-  "React Router & Global Context": "https://www.youtube.com/embed/Ul3y1LXxzdU",
-  "Tailwind CSS & Responsive Layouts": "https://www.youtube.com/embed/m7OWXtbiXX8",
-  "TypeScript Essentials for Web": "https://www.youtube.com/embed/d56mG7DezGs",
-  "Next.js 14 App Router Mastery": "https://www.youtube.com/embed/wm5gMKuwSYk",
-  "Web Performance & Core Web Vitals": "https://www.youtube.com/embed/t5fjIW3tB00",
-  "Module Federation & Micro-Frontends": "https://www.youtube.com/embed/ICeH3uBGGeo",
-
-  // Backend
-  "Intro to Node.js & REST API": "https://www.youtube.com/embed/Oe421EPjeBE",
-  "SQL Fundamentals & Relational DBs": "https://www.youtube.com/embed/7S_tz1z_5bA",
-  "Basics of Routing & HTTP Methods": "https://www.youtube.com/embed/iYM2zFP3Zn0",
-  "Java Spring Boot Microservices": "https://www.youtube.com/embed/35EQXmHKZYs",
-  "PostgreSQL Queries & Optimization": "https://www.youtube.com/embed/qw--VYLpxG4",
-  "Redis Caching & Task Queues": "https://www.youtube.com/embed/jgpVdJB2sKQ",
-  "Distributed Systems & Scalability": "https://www.youtube.com/embed/oSkTPzOGMuw",
-  "Docker & Kubernetes Orchestration": "https://www.youtube.com/embed/rjjES5IsPdg",
-  "Go Concurrency & Channels Deep-Dive": "https://www.youtube.com/embed/un6ZyFkqFKo",
-
-  // Mobile
-  "React Native & Expo Ecosystem": "https://www.youtube.com/embed/0-S5a0eXPoc",
-  "Flexbox Layouts in Mobile Screens": "https://www.youtube.com/embed/kGtEax1WQFg",
-  "Navigation Containers & Tabs": "https://www.youtube.com/embed/ur6I5m2nTvk",
-  "Advanced React Navigation v6": "https://www.youtube.com/embed/UVUPEokN8Mw",
-  "Native Features: Camera, GPS & Audio": "https://www.youtube.com/embed/0-S5a0eXPoc",
-  "State Management in Native Apps": "https://www.youtube.com/embed/0-S5a0eXPoc",
-  "SwiftUI Mastery for iOS Platforms": "https://www.youtube.com/embed/HXoVSbwWUIk",
-  "Kotlin & Android Jetpack UI": "https://www.youtube.com/embed/6_wK_Ud8--0",
-  "Native Bridges & Performance Tuning": "https://www.youtube.com/embed/0-S5a0eXPoc",
-
-  // AI
-  "Python Fundamentals & Packages": "https://www.youtube.com/embed/_uQrJ0TkZlc",
-  "Pandas & Numpy Data Wrangling": "https://www.youtube.com/embed/F6kmIpWWEdU",
-  "Basic Statistics & Probability": "https://www.youtube.com/embed/xxpc-HPKN28",
-  "Neural Networks with PyTorch": "https://www.youtube.com/embed/V_xro1bcAuA",
-  "Natural Language Processing (NLP)": "https://www.youtube.com/embed/dIUTsFT2MeQ",
-  "Data Visualization with Recharts": "https://www.youtube.com/embed/F6kmIpWWEdU",
-  "Fine-Tuning Generative AI Models": "https://www.youtube.com/embed/V_xro1bcAuA",
-  "MLOps: CI/CD Pipeline for Models": "https://www.youtube.com/embed/V_xro1bcAuA",
-  "Transformer Architectures & Attention": "https://www.youtube.com/embed/V_xro1bcAuA",
-};
-
 function getFallbackVideoUrl(title: string): string {
-  // 1. Exact match
-  if (COURSE_VIDEO_MAP[title]) {
-    return COURSE_VIDEO_MAP[title];
+  const catalogUrl = getPrimaryCourseVideoUrl(title);
+  if (catalogUrl) {
+    return catalogUrl;
   }
 
-  // 2. Keyword fallback matching
+  // Keyword fallback matching for custom/unknown titles
   const lower = title.toLowerCase();
   if (lower.includes("docker") || lower.includes("kubernetes") || lower.includes("devops")) {
     return "https://www.youtube.com/embed/rjjES5IsPdg";
   }
   if (lower.includes("spring boot") || lower.includes("microservices")) {
-    return "https://www.youtube.com/embed/35EQXmHKZYs";
+    return "https://www.youtube.com/embed/mPPhcU7oWDU";
   }
   if (
     lower.includes("next.js") ||
     lower.includes("nextjs") ||
-    lower.includes("ssr") ||
-    lower.includes("federation") ||
-    lower.includes("micro-frontends") ||
-    lower.includes("vitals")
+    lower.includes("ssr")
   ) {
     return "https://www.youtube.com/embed/wm5gMKuwSYk";
   }
+  if (lower.includes("federation") || lower.includes("micro-frontends")) {
+    return "https://www.youtube.com/embed/lKKsjpH09dU";
+  }
+  if (lower.includes("vitals") || lower.includes("performance")) {
+    return "https://www.youtube.com/embed/keTcXT145CI";
+  }
   if (lower.includes("tailwind")) {
-    return "https://www.youtube.com/embed/m7OWXtbiXX8";
+    return "https://www.youtube.com/embed/ft30zcMlFao";
   }
   if (lower.includes("typescript") || lower.includes("ts")) {
-    return "https://www.youtube.com/embed/d56mG7DezGs";
+    return "https://www.youtube.com/embed/30LWjhZzg50";
   }
   if (
     lower.includes("router") ||
@@ -152,13 +70,13 @@ function getFallbackVideoUrl(title: string): string {
     lower.includes("zustand") ||
     lower.includes("state management")
   ) {
-    return "https://www.youtube.com/embed/Ul3y1LXxzdU";
+    return "https://www.youtube.com/embed/nDGA3km5He4";
   }
   if (lower.includes("redis") || lower.includes("caching") || lower.includes("queue")) {
-    return "https://www.youtube.com/embed/jgpVdJB2sKQ";
+    return "https://www.youtube.com/embed/IJkYipYNEtI";
   }
   if (lower.includes("distributed") || lower.includes("scalability")) {
-    return "https://www.youtube.com/embed/oSkTPzOGMuw";
+    return "https://www.youtube.com/embed/C842vFY5kRo";
   }
   if (lower.includes("statistics") || lower.includes("probability") || lower.includes("stats")) {
     return "https://www.youtube.com/embed/xxpc-HPKN28";
@@ -167,10 +85,10 @@ function getFallbackVideoUrl(title: string): string {
     return "https://www.youtube.com/embed/dIUTsFT2MeQ";
   }
   if (lower.includes("swiftui") || lower.includes("swift")) {
-    return "https://www.youtube.com/embed/HXoVSbwWUIk";
+    return "https://www.youtube.com/embed/-VC3hIEL7eQ";
   }
   if (lower.includes("kotlin") || lower.includes("jetpack") || lower.includes("android")) {
-    return "https://www.youtube.com/embed/6_wK_Ud8--0";
+    return "https://www.youtube.com/embed/WT9-4DXUqsM";
   }
   if (
     lower.includes("go concurrency") ||
@@ -186,13 +104,13 @@ function getFallbackVideoUrl(title: string): string {
     lower.includes("grid") ||
     lower.includes("flexbox")
   ) {
-    return "https://www.youtube.com/embed/0xMQfnTU6oo";
+    return "https://www.youtube.com/embed/a_iQb1lnAEQ";
   }
   if (lower.includes("react") && !lower.includes("native")) {
-    return "https://www.youtube.com/embed/Ke90Tje7VS0";
+    return "https://www.youtube.com/embed/DLX62G4lc44";
   }
   if (lower.includes("native") || lower.includes("expo")) {
-    return "https://www.youtube.com/embed/0-S5a0eXPoc";
+    return "https://www.youtube.com/embed/sm5Y7Vtuihg";
   }
   if (
     lower.includes("node") ||
@@ -215,7 +133,7 @@ function getFallbackVideoUrl(title: string): string {
   ) {
     return "https://www.youtube.com/embed/V_xro1bcAuA";
   }
-  return "https://www.youtube.com/embed/hdI2bqOjy3c"; // Default JavaScript video
+  return "https://www.youtube.com/embed/PkZNo7MFNFg";
 }
 
 export default function CourseLearnScreen() {
@@ -267,9 +185,12 @@ export default function CourseLearnScreen() {
   ];
 
   const [videoUrl, setVideoUrl] = useState<string>(() => getFallbackVideoUrl(courseTitle));
+  const [activeSectionIdx, setActiveSectionIdx] = useState<number>(0);
 
   useEffect(() => {
     setVideoUrl(getFallbackVideoUrl(courseTitle));
+    setActiveSectionIdx(0);
+    setActiveStartSec(0);
   }, [courseTitle]);
   const [sections, setSections] = useState<any[]>(defaultSections);
   const [materials, setMaterials] = useState<any[]>([]);
@@ -286,14 +207,18 @@ export default function CourseLearnScreen() {
         setSections(dbSections);
         setMaterials(dbMaterials);
 
-        // Fetch dynamic course video URL from course database table
-        const { data } = await supabase
-          .from("courses")
-          .select("url")
-          .eq("title", courseTitle)
-          .maybeSingle();
-        if (data && data.url) {
-          setVideoUrl(data.url);
+        if (dbSections.length > 0 && dbSections[0]?.videoUrl) {
+          setVideoUrl(dbSections[0].videoUrl);
+        } else if (!getPrimaryCourseVideoUrl(courseTitle)) {
+          // Only fall back to Supabase courses.url when course is not in the verified catalog
+          const { data } = await supabase
+            .from("courses")
+            .select("url")
+            .eq("title", courseTitle)
+            .maybeSingle();
+          if (data && data.url) {
+            setVideoUrl(data.url);
+          }
         }
       } catch (e) {
         console.warn("Failed to load course details dynamically:", e);
@@ -339,7 +264,16 @@ export default function CourseLearnScreen() {
   const [q2Answer, setQ2Answer] = useState<number | null>(null);
   const [fifteenMinQuizFeedback, setFifteenMinQuizFeedback] = useState<string | null>(null);
   const [fifteenMinScore, setFifteenMinScore] = useState<number | null>(null);
-  const [videoDuration, setVideoDuration] = useState<number>(900); // 15 mins default fallback
+  const [videoDuration, setVideoDuration] = useState<number>(
+    () => getCourseTotalDurationSeconds(courseTitle) || 10800,
+  );
+
+  useEffect(() => {
+    const totalSec = getCourseTotalDurationSeconds(courseTitle);
+    if (totalSec > 0) {
+      setVideoDuration(totalSec);
+    }
+  }, [courseTitle]);
 
   // Load saved video progress on mount
   useEffect(() => {
@@ -369,7 +303,10 @@ export default function CourseLearnScreen() {
             setIsPlaying(data.info.playerState === 1);
           }
           if (data.info.duration !== undefined && data.info.duration > 0) {
-            setVideoDuration(data.info.duration);
+            const modules = getCourseVideoModules(courseTitle);
+            if (!modules || modules.length <= 1) {
+              setVideoDuration(data.info.duration);
+            }
           }
           if (data.info.currentTime !== undefined) {
             const current = data.info.currentTime;
@@ -619,7 +556,14 @@ export default function CourseLearnScreen() {
           >
             <MaterialCommunityIcons name="robot" size={15} color="#818cf8" />
             <Text style={{ fontSize: 12, fontWeight: "700", color: "#818cf8", letterSpacing: 0.3 }}>
-              AI MATCHED VIDEO STREAM
+              {(() => {
+                const modules = getCourseVideoModules(courseTitle);
+                const totalLabel = getCourseDurationLabel(courseTitle, "");
+                const modSuffix = modules && modules.length > 1 ? ` • ${modules.length} Videos` : "";
+                return totalLabel
+                  ? `AI MATCHED VIDEO STREAM • ${totalLabel}${modSuffix}`
+                  : "AI MATCHED VIDEO STREAM";
+              })()}
             </Text>
           </View>
 
@@ -627,6 +571,7 @@ export default function CourseLearnScreen() {
             {Platform.OS === "web" ? (
               !showFifteenMinQuiz ? (
                 <iframe
+                  key={`${videoUrl}_${activeStartSec}`}
                   width="100%"
                   height="100%"
                   src={`${videoUrl}?autoplay=1&enablejsapi=1&start=${activeStartSec}`}
@@ -662,6 +607,7 @@ export default function CourseLearnScreen() {
               )
             ) : !showFifteenMinQuiz ? (
               <WebView
+                key={`${videoUrl}_${activeStartSec}`}
                 style={{ flex: 1, borderRadius: 20 }}
                 javaScriptEnabled={true}
                 domStorageEnabled={true}
@@ -873,9 +819,24 @@ export default function CourseLearnScreen() {
               <Text style={styles.sectionsHeaderTitle}>Divided Video Lessons</Text>
               <View style={styles.sectionsList}>
                 {sections.map((sect, sIdx) => (
-                  <View key={sIdx} style={styles.sectionItemRow}>
+                  <View
+                    key={sIdx}
+                    style={[
+                      styles.sectionItemRow,
+                      activeSectionIdx === sIdx && {
+                        borderColor: "#6366f1",
+                        backgroundColor: "rgba(99, 102, 241, 0.12)",
+                      },
+                    ]}
+                  >
                     <TouchableOpacity
-                      onPress={() => setActiveStartSec(sect.startSec)}
+                      onPress={() => {
+                        setActiveSectionIdx(sIdx);
+                        if (sect.videoUrl) {
+                          setVideoUrl(sect.videoUrl);
+                        }
+                        setActiveStartSec(sect.startSec || 0);
+                      }}
                       style={styles.sectionPlayPart}
                       activeOpacity={0.7}
                     >

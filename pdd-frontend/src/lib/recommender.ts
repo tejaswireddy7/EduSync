@@ -1,3 +1,5 @@
+import { applyAccurateCourseDurations } from "./course-catalog";
+
 export interface RecommendedCourse {
   title: string;
   subject: string;
@@ -759,7 +761,7 @@ export function getRecommendations(
   });
 
   scoredCourses.sort((a, b) => b.score - a.score);
-  const courses = scoredCourses.slice(0, 8).map((x) => x.course);
+  const courses = applyAccurateCourseDurations(scoredCourses.slice(0, 8).map((x) => x.course));
 
   // 2. Score & Rank Resources
   const resourceCandidates: RecommendedResource[] = [];
