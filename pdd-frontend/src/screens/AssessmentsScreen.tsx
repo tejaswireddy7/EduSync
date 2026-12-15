@@ -154,14 +154,15 @@ export default function AssessmentsScreen() {
       const cached = window.localStorage.getItem(`assessments_${store.user.id}_${focusDomain}`);
       if (cached) {
         try {
-          return JSON.parse(cached);
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) return parsed;
         } catch (e) {}
       }
     }
     return [];
   });
-  const [active, setActive] = useState<Assessment | null>(() => items[0] || null);
-  const [loading, setLoading] = useState(() => items.length === 0);
+  const [active, setActive] = useState<Assessment | null>(() => (Array.isArray(items) && items[0]) || null);
+  const [loading, setLoading] = useState(() => !Array.isArray(items) || items.length === 0);
   const [refreshing, setRefreshing] = useState(false);
   const scrollViewRef = useRef<ScrollView>(null);
 
@@ -191,7 +192,10 @@ export default function AssessmentsScreen() {
     }
   };
 
-  const enrolledCoursesKey = (store.enrolledCourses || []).map((c: any) => c.id || c.course_id || c.title || "").join(",");
+  const enrolledCoursesKey = (Array.isArray(store.enrolledCourses) ? store.enrolledCourses : [])
+    .filter(Boolean)
+    .map((c: any) => c.id || c.course_id || c.title || "")
+    .join(",");
 
   useEffect(() => {
     loadData(items.length === 0);
@@ -382,19 +386,33 @@ function SubmissionPanel({
   const [validationError, setValidationError] = useState("");
 
   const isAdvanced = assessment.difficulty === "Advanced" || assessment.type === "Project" || assessment.type === "Coding" || assessment.type === "Lab";
-  const questions = assessment.questions || [];
+  const questions = Array.isArray(assessment.questions)
+    ? assessment.questions
+    : typeof assessment.questions === "string"
+      ? (() => {
+          try {
+            const parsed = JSON.parse(assessment.questions);
+            return Array.isArray(parsed) ? parsed : [];
+          } catch {
+            return [];
+          }
+        })()
+      : [];
+  const skills = Array.isArray(assessment.skills) ? assessment.skills : [];
 
   // Reset inputs when changing active assessment
   useEffect(() => {
-    setFiles(assessment.responses?.files || []);
-    setNote(assessment.responses?.note || "");
-    setGithubUrl(assessment.responses?.githubUrl || "");
+    const resp = assessment.responses;
+    setFiles(Array.isArray(resp?.files) ? resp.files.filter(Boolean) : []);
+    setNote(typeof resp?.note === "string" ? resp.note : "");
+    setGithubUrl(typeof resp?.githubUrl === "string" ? resp.githubUrl : "");
     setCustomFileText("");
     setSelectedAnswers(
-      assessment.responses?.selectedAnswers ||
-        (typeof assessment.responses === "object" && !assessment.responses?.files
-          ? assessment.responses
-          : {})
+      resp?.selectedAnswers && typeof resp.selectedAnswers === "object"
+        ? resp.selectedAnswers
+        : resp && typeof resp === "object" && !Array.isArray(resp) && !resp.files
+          ? resp
+          : {},
     );
     setQuizScore(null);
     setAiEvaluation(null);
@@ -443,7 +461,7 @@ function SubmissionPanel({
 
   const handleSelectQuizAnswer = (qIdx: number, oIdx: number) => {
     const updated = {
-      ...selectedAnswers,
+      ...(selectedAnswers || {}),
       [qIdx]: oIdx,
     };
     setSelectedAnswers(updated);
@@ -485,8 +503,9 @@ function SubmissionPanel({
   };
 
   const submitQuiz = async () => {
+    const safeAnswers = selectedAnswers || {};
     // Validate that all questions are answered
-    if (Object.keys(selectedAnswers).length < questions.length) {
+    if (Object.keys(safeAnswers).length < questions.length) {
       setValidationError(`Please answer all ${questions.length} quiz questions before submitting.`);
       return;
     }
@@ -494,7 +513,7 @@ function SubmissionPanel({
     // Compute score
     let scoreCount = 0;
     const formattedResponses = questions.map((q, idx) => {
-      const isCorrect = selectedAnswers[idx] === q.correctAnswer;
+      const isCorrect = safeAnswers[idx] === q.correctAnswer;
       if (isCorrect) scoreCount++;
       return {
         question_id: `q-${idx + 1}`,
@@ -536,13 +555,13 @@ function SubmissionPanel({
   };
 
   const isLateAssessment = isLate(assessment);
-  const statusBg = isLateAssessment ? "bgRed" : tintByStatus[assessment.status];
-  const statusText = isLateAssessment ? "textRed" : tintTextByStatus[assessment.status];
+  const statusBg = isLateAssessment ? "bgRed" : tintByStatus[assessment.status] || "bgMuted";
+  const statusText = isLateAssessment ? "textRed" : tintTextByStatus[assessment.status] || "textGray";
   const statusLabel = isLateAssessment
     ? "LATE"
     : assessment.status === "in-progress"
       ? "in progress"
-      : assessment.status;
+      : assessment.status || "open";
 
   // SUBMITTED STATE VIEW
   if (assessment.status === "submitted") {
@@ -633,7 +652,7 @@ function SubmissionPanel({
       </View>
 
       <View style={styles.badgeRow}>
-        {assessment.skills.map((s) => (
+        {skills.map((s) => (
           <View key={s} style={[styles.statusBadge, styles.bgMint]}>
             <Text style={[styles.statusBadgeText, styles.textMint]}>{s}</Text>
           </View>
@@ -694,8 +713,8 @@ function SubmissionPanel({
               <Text style={[styles.quizQuestionText, { color: currentColors.text }]}>
                 {qIdx + 1}. {q.question}
               </Text>
-              {q.options.map((opt, oIdx) => {
-                const isSel = selectedAnswers[qIdx] === oIdx;
+              {(Array.isArray(q?.options) ? q.options : []).map((opt, oIdx) => {
+                const isSel = (selectedAnswers || {})[qIdx] === oIdx;
                 return (
                   <TouchableOpacity
                     key={oIdx}
@@ -839,7 +858,7 @@ function SubmissionPanel({
                         {f.name}
                       </Text>
                       <Text style={[styles.fileSize, { color: currentColors.subtext }]}>
-                        {(f.size / 1024).toFixed(1)} KB
+                        {((f?.size || 0) / 1024).toFixed(1)} KB
                       </Text>
                     </View>
                     <TouchableOpacity onPress={() => removeFile(idx)}>
@@ -1000,13 +1019,13 @@ function AssessmentList({
           const icon = typeIcon[a.type] || "file";
           const isActive = a.id === activeId;
           const isLateAssessment = isLate(a);
-          const statusBg = isLateAssessment ? "bgRed" : tintByStatus[a.status];
-          const statusText = isLateAssessment ? "textRed" : tintTextByStatus[a.status];
+          const statusBg = isLateAssessment ? "bgRed" : tintByStatus[a.status] || "bgMuted";
+          const statusText = isLateAssessment ? "textRed" : tintTextByStatus[a.status] || "textGray";
           const statusLabel = isLateAssessment
             ? "LATE"
             : a.status === "in-progress"
               ? "in progress"
-              : a.status;
+              : a.status || "open";
           return (
             <TouchableOpacity
               key={a.id}
