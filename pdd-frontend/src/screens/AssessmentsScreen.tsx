@@ -22,6 +22,8 @@ import { adaptiveApi } from "../lib/api";
 import * as DocumentPicker from "expo-document-picker";
 import { useNavigate } from "@tanstack/react-router";
 import { useNavigation } from "@react-navigation/native";
+import { AssessmentsHubWeb } from "../components/assessments/AssessmentsHubWeb";
+import type { RawAssessment } from "../components/assessments/AssessmentTypes";
 
 type Status = "open" | "in-progress" | "submitted";
 type Assessment = {
@@ -221,21 +223,55 @@ export default function AssessmentsScreen() {
 
   const handleUpdate = async (patch: Partial<Assessment>) => {
     if (!current) return;
-    setItems((prev) => prev.map((i) => (i.id === current.id ? { ...i, ...patch } : i)));
+    await handleUpdateById(current.id, patch as Partial<RawAssessment>);
+  };
+
+  const handleUpdateById = async (id: string, patch: Partial<RawAssessment>) => {
+    setItems((prev) => {
+      const next = prev.map((i) => (i.id === id ? ({ ...i, ...patch } as Assessment) : i));
+      try {
+        const uid = store.user?.id;
+        if (uid && typeof localStorage !== "undefined") {
+          localStorage.setItem(`assessments_${uid}_${focusDomain}`, JSON.stringify(next));
+        }
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
     try {
       const {
         data: { user },
       } = await supabase.auth.getUser();
       if (user) {
-        await updateDBAssessment(user.id, current.id, patch as any);
+        await updateDBAssessment(user.id, id, patch as any);
       }
     } catch (err) {
       console.warn("Failed to update assessment in Supabase:", err);
     }
     if (patch.status === "submitted") {
-      store.submitAssessment(current.id);
+      store.submitAssessment(id);
     }
   };
+
+  if ((Platform.OS as string) === "web") {
+    const userXp = store.user?.xp || 0;
+    const computedLevel = Math.floor(userXp / 5000) + 1;
+    return (
+      <AssessmentsHubWeb
+        rawItems={items as RawAssessment[]}
+        loading={loading}
+        userId={store.user?.id || null}
+        userName={store.user?.name || "Learner"}
+        userXp={userXp}
+        userLevel={computedLevel}
+        userStreak={store.user?.streak || 0}
+        focusDomain={focusDomain}
+        onUpdateAssessment={handleUpdateById}
+        onRefresh={loadData}
+      />
+    );
+  }
 
   if (loading) {
     return (
@@ -713,7 +749,7 @@ function SubmissionPanel({
               <Text style={[styles.quizQuestionText, { color: currentColors.text }]}>
                 {qIdx + 1}. {q.question}
               </Text>
-              {(Array.isArray(q?.options) ? q.options : []).map((opt, oIdx) => {
+              {(Array.isArray(q?.options) ? q.options : []).map((opt: string, oIdx: number) => {
                 const isSel = (selectedAnswers || {})[qIdx] === oIdx;
                 return (
                   <TouchableOpacity
