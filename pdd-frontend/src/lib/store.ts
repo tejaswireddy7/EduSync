@@ -8,6 +8,13 @@ import {
 import { recommendationsApi, surveyApi } from "./api";
 import { applyAccurateCourseDurations } from "./course-catalog";
 import { supabase } from "./supabase";
+import { toast } from "../components/ui/toast";
+import {
+  clampXp,
+  computeLatePenalty,
+  parseDeadlineWithYear,
+  preserveProgressOnAuthTransition,
+} from "./xp-rules";
 import {
   LEGACY_THEME_STORAGE_KEY,
   THEME_STORAGE_KEY,
@@ -32,57 +39,7 @@ import {
 } from "./supabase-db";
 
 function parseDeadline(deadline: string): Date | null {
-  try {
-    const cleaned = deadline.replace("·", "").replace(/\s+/g, " ").trim();
-    const parts = cleaned.split(" ");
-    const monthStr = parts[1];
-    const dayStr = parts[2];
-
-    if (monthStr && dayStr) {
-      const monthNames = [
-        "jan",
-        "feb",
-        "mar",
-        "apr",
-        "may",
-        "jun",
-        "jul",
-        "aug",
-        "sep",
-        "oct",
-        "nov",
-        "dec",
-      ];
-      const cleanMonth = monthStr
-        .replace(/[^a-zA-Z]/g, "")
-        .toLowerCase()
-        .substring(0, 3);
-      const monthIdx = monthNames.indexOf(cleanMonth);
-      const cleanDay = parseInt(dayStr.replace(/[^0-9]/g, ""));
-
-      if (monthIdx !== -1 && !isNaN(cleanDay)) {
-        const timePart = parts[3] || "12:00";
-        const ampmPart = parts[4] || "AM";
-
-        let hours = 12;
-        let minutes = 0;
-        const timeMatch = timePart.match(/(\d+):(\d+)/);
-        if (timeMatch) {
-          hours = parseInt(timeMatch[1]);
-          minutes = parseInt(timeMatch[2]);
-        }
-
-        if (ampmPart.toLowerCase().includes("pm") && hours < 12) {
-          hours += 12;
-        } else if (ampmPart.toLowerCase().includes("am") && hours === 12) {
-          hours = 0;
-        }
-
-        return new Date(2026, monthIdx, cleanDay, hours, minutes);
-      }
-    }
-  } catch (e) {}
-  return null;
+  return parseDeadlineWithYear(deadline);
 }
 
 async function getNextAssessmentTitle(
@@ -127,6 +84,7 @@ export interface DashboardState {
   appTheme: ThemeId | "light" | "dark";
   isRecoveringPassword: boolean;
   isProfileHydrated: boolean;
+  profileSyncError: string | null;
 }
 
 // Default initial state
@@ -149,10 +107,12 @@ const DEFAULT_STATE: DashboardState = {
   appTheme: "aurora",
   isRecoveringPassword: false,
   isProfileHydrated: false,
+  profileSyncError: null,
 };
 
 // Internal store variables
 let state: DashboardState = { ...DEFAULT_STATE };
+let hasHydratedSession = false;
 
 // Synchronously hydrate state if localStorage is available
 if (typeof window !== "undefined" && window.localStorage) {
@@ -260,8 +220,9 @@ export function useDashboardStore() {
   const [current, setCurrent] = useState<DashboardState>(state);
 
   useEffect(() => {
-    // Hydrate local cache and low data settings on mount
-    if (typeof window !== "undefined" && window.localStorage) {
+    // Hydrate local cache and low data settings ONCE per session (not per component mount)
+    if (!hasHydratedSession && typeof window !== "undefined" && window.localStorage) {
+      hasHydratedSession = true;
       const cached = window.localStorage.getItem("cached_materials");
       const mode = window.localStorage.getItem("low_data_mode");
 
@@ -290,7 +251,7 @@ export function useDashboardStore() {
               streak: parsedProfile.streak ?? 1,
               coursesCompleted: parsedProfile.courses_completed ?? 0,
               careerFitScore: parsedProfile.career_fit_score ?? 0,
-              xp: parsedProfile.xp ?? 0,
+              xp: clampXp(parsedProfile.xp ?? 0),
             };
             hydratedToken = savedToken;
             hydratedSurveyCompleted =
@@ -344,9 +305,24 @@ export function useDashboardStore() {
         enrolledCourses: hydratedEnrolled.length > 0 ? hydratedEnrolled : state.enrolledCourses,
         suggestedCourses: hydratedSuggested.length > 0 ? hydratedSuggested : state.suggestedCourses,
         ...(hydratedRecs ? { recommendations: hydratedRecs } : {}),
-        ...(hydratedUser
+        ...(hydratedUser && !state.isProfileHydrated
           ? {
-              user: hydratedUser,
+              user: preserveProgressOnAuthTransition(
+                state.user,
+                {
+                  id: hydratedUser.id,
+                  name: hydratedUser.name,
+                  email: hydratedUser.email,
+                  registeredAt: hydratedUser.registeredAt,
+                },
+                {
+                  streak: hydratedUser.streak,
+                  coursesCompleted: hydratedUser.coursesCompleted,
+                  careerFitScore: hydratedUser.careerFitScore,
+                  xp: hydratedUser.xp,
+                  registeredAt: hydratedUser.registeredAt,
+                },
+              ),
               token: hydratedToken,
               surveyCompleted: hydratedSurveyCompleted,
               surveyAnswers: hydratedSurveyAnswers,
@@ -398,40 +374,37 @@ export function useDashboardStore() {
               const lastPenalized = ass.last_penalized_at
                 ? new Date(ass.last_penalized_at)
                 : dueDate;
-              const msLate = now.getTime() - lastPenalized.getTime();
-              const daysLate = Math.floor(msLate / (24 * 60 * 60 * 1000));
-
-              if (daysLate >= 1) {
-                const penalty = daysLate * 50;
-                xpDeducted += penalty;
-                const nextPenalizedDate = new Date(
-                  lastPenalized.getTime() + daysLate * 24 * 60 * 60 * 1000,
-                ).toISOString();
-
-                await updateDBAssessment(userId, ass.id, {
-                  start_date:
-                    ass.start_date ||
-                    new Date(dueDate.getTime() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-                  due_date: dueDateStr,
-                  last_penalized_at: nextPenalizedDate,
+              if (dueDate && !Number.isNaN(dueDate.getTime()) && now > dueDate) {
+                const lastPenalized = ass.last_penalized_at
+                  ? new Date(ass.last_penalized_at)
+                  : null;
+                const penaltyRes = computeLatePenalty({
+                  baseReward: 800,
+                  dueDate,
+                  now,
+                  lastPenalizedAt: lastPenalized,
+                  currentXp: clampXp((prevUser.xp || 0) - xpDeducted),
                 });
 
-                return {
-                  ...ass,
-                  start_date:
-                    ass.start_date ||
-                    new Date(dueDate.getTime() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-                  due_date: dueDateStr,
-                  last_penalized_at: nextPenalizedDate,
-                };
-              } else if (!ass.due_date) {
-                await updateDBAssessment(userId, ass.id, {
-                  start_date:
-                    ass.start_date ||
-                    new Date(dueDate.getTime() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-                  due_date: dueDateStr,
-                  last_penalized_at: ass.last_penalized_at || dueDateStr,
-                });
+                if (penaltyRes.deductedXp > 0 && penaltyRes.nextLastPenalizedAt) {
+                  xpDeducted += penaltyRes.deductedXp;
+                  await updateDBAssessment(userId, ass.id, {
+                    start_date:
+                      ass.start_date ||
+                      new Date(dueDate.getTime() - 3 * 24 * 60 * 60 * 1000).toISOString(),
+                    due_date: dueDateStr,
+                    last_penalized_at: penaltyRes.nextLastPenalizedAt,
+                  });
+
+                  return {
+                    ...ass,
+                    start_date:
+                      ass.start_date ||
+                      new Date(dueDate.getTime() - 3 * 24 * 60 * 60 * 1000).toISOString(),
+                    due_date: dueDateStr,
+                    last_penalized_at: penaltyRes.nextLastPenalizedAt,
+                  };
+                }
               }
             } else if (!ass.due_date) {
               await updateDBAssessment(userId, ass.id, {
@@ -448,7 +421,7 @@ export function useDashboardStore() {
       );
 
       if (xpDeducted > 0) {
-        const nextXp = Math.max(0, (prevUser.xp || 0) - xpDeducted);
+        const nextXp = clampXp((prevUser.xp || 0) - xpDeducted);
         const nextUser = { ...prevUser, xp: nextXp };
 
         updateState({ user: nextUser });
@@ -472,11 +445,12 @@ export function useDashboardStore() {
           xp: nextXp,
         });
 
-        if (typeof window !== "undefined") {
-          alert(
-            `Oops! You have late assessments. Deducted ${xpDeducted} XP! Complete them to stop further deductions.`,
-          );
-        }
+        toast.warning(
+          `Overdue assessment notice: -${xpDeducted} XP applied (capped at 50% of reward).`,
+          {
+            description: "Complete overdue items anytime to recover momentum.",
+          },
+        );
       }
     } catch (err) {
       console.warn("Failed to check late assessments XP penalty:", err);
@@ -488,31 +462,50 @@ export function useDashboardStore() {
     isResurveyDue,
     applyLateAssessmentXPCheck,
 
+    retrySyncProfile: async () => {
+      const { data } = await supabase.auth.getSession();
+      const session = data.session;
+      if (session?.user) {
+        const userId = session.user.id;
+        const userEmail = session.user.email || "";
+        const userName =
+          session.user.user_metadata?.full_name ||
+          state.user?.name ||
+          userEmail.split("@")[0] ||
+          "Student";
+        await syncProfile(userId, userEmail, userName, session);
+      }
+    },
+
     // Action methods
     setAuth: (user: any, token: string) => {
       const userId = user.id || user.uid;
       const userEmail = user.email;
       const userName = user.name || userEmail?.split("@")[0];
 
+      let cachedProfile: any = null;
       if (typeof window !== "undefined" && window.localStorage) {
         window.localStorage.setItem("last_logged_in_user_id", userId);
         window.localStorage.setItem("supabase_session_token", token);
+        const saved = window.localStorage.getItem(`user_profile_${userId}`);
+        if (saved) {
+          try {
+            cachedProfile = JSON.parse(saved);
+          } catch (e) {}
+        }
       }
 
       updateState({
-        user: {
-          id: userId,
-          name: userName,
-          email: userEmail,
-          registeredAt: Date.now(),
-          streak: user.streak ?? 0,
-          coursesCompleted: user.coursesCompleted ?? 0,
-          careerFitScore: user.careerFitScore ?? 0,
-          xp: user.xp ?? 0,
-        },
+        user: preserveProgressOnAuthTransition(
+          state.user,
+          { id: userId, name: userName, email: userEmail },
+          user,
+          cachedProfile,
+        ),
         token,
         isRecoveringPassword: false,
         isProfileHydrated: false,
+        profileSyncError: null,
       });
 
       // Hydrate profile details asynchronously
@@ -869,7 +862,7 @@ export function useDashboardStore() {
     },
 
     fetchRecommendations: async () => {
-      await applyLateAssessmentXPCheck();
+      // Phase 0 hotfix: never deduct late assessment XP from fetchRecommendations/polling
       const answers = state.surveyAnswers;
       updateState({ isLoadingRecommendations: true });
 
@@ -1591,6 +1584,7 @@ export function useDashboardStore() {
     },
 
     resetStore: () => {
+      hasHydratedSession = false;
       updateState({
         ...DEFAULT_STATE,
         lastSurveyDate: null,
@@ -1691,9 +1685,15 @@ export function useDashboardStore() {
 }
 
 async function syncProfile(userId: string, userEmail: string, userName: string, session: any) {
-  updateState({ isLoadingProfile: true });
+  updateState({ isLoadingProfile: true, profileSyncError: null });
   try {
-    const dbProfile = await fetchDBProfile(userId);
+    const { data: dbProfile, error: dbFetchError } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", userId)
+      .maybeSingle();
+
+    if (dbFetchError) throw dbFetchError;
     // Confirm the user is still logged in with the same session token before updating state
     if (state.token !== session.access_token) return;
 
@@ -1829,6 +1829,7 @@ async function syncProfile(userId: string, userEmail: string, userName: string, 
     updateState({
       isLoadingProfile: false,
       isProfileHydrated: true,
+      profileSyncError: null,
       user: {
         id: userId,
         name: profile?.name || userName,
@@ -1839,7 +1840,7 @@ async function syncProfile(userId: string, userEmail: string, userName: string, 
         streak: finalStreak,
         coursesCompleted: finalCoursesCompleted,
         careerFitScore: finalCareerFitScore,
-        xp: finalXp,
+        xp: clampXp(finalXp),
       },
       surveyCompleted:
         localSurveyDone ||
@@ -1866,7 +1867,10 @@ async function syncProfile(userId: string, userEmail: string, userName: string, 
     });
   } catch (err) {
     console.warn("Background fetch profile failed:", err);
-    updateState({ isLoadingProfile: false });
+    updateState({
+      isLoadingProfile: false,
+      profileSyncError: "Unable to sync your latest progress right now. Showing saved values.",
+    });
   }
 }
 
@@ -1903,31 +1907,44 @@ supabase.auth.onAuthStateChange((event: any, session: any) => {
   const userName = session.user.user_metadata?.full_name || userEmail.split("@")[0] || "Student";
   const userCreatedAt = new Date(session.user.created_at || Date.now()).getTime();
 
+  let cachedSurveyCompleted = false;
+  let cachedProfile: any = null;
+  let cachedAnswers: any = null;
   if (typeof window !== "undefined" && window.localStorage) {
     window.localStorage.setItem("last_logged_in_user_id", userId);
     window.localStorage.setItem("supabase_session_token", session.access_token);
+    cachedSurveyCompleted =
+      window.localStorage.getItem(`survey_completed_${userEmail}`) === "true";
+    const savedProfile = window.localStorage.getItem(`user_profile_${userId}`);
+    if (savedProfile) {
+      try {
+        cachedProfile = JSON.parse(savedProfile);
+      } catch (e) {}
+    }
+    const savedAnswers = window.localStorage.getItem(`survey_answers_${userEmail}`);
+    if (savedAnswers) {
+      try {
+        cachedAnswers = JSON.parse(savedAnswers);
+      } catch (e) {}
+    }
   }
 
-  const cachedSurveyCompleted =
-    typeof window !== "undefined" && window.localStorage
-      ? window.localStorage.getItem(`survey_completed_${userEmail}`) === "true"
-      : false;
-
-  // Set user state immediately so login completes instantly
+  // Preserve known user progress & cached values instead of zeroing out before syncProfile resolves
   updateState({
     isLoadingProfile: true,
-    user: {
-      id: userId,
-      name: userName,
-      email: userEmail,
-      registeredAt: userCreatedAt,
-      streak: 0,
-      coursesCompleted: 0,
-      careerFitScore: 0,
-      xp: 0,
-    },
-    surveyCompleted: cachedSurveyCompleted,
-    surveyAnswers: null,
+    user: preserveProgressOnAuthTransition(
+      state.user,
+      {
+        id: userId,
+        name: userName,
+        email: userEmail,
+        registeredAt: userCreatedAt,
+      },
+      undefined,
+      cachedProfile,
+    ),
+    surveyCompleted: state.surveyCompleted || cachedSurveyCompleted,
+    surveyAnswers: state.surveyAnswers || cachedAnswers || null,
     token: session.access_token,
   });
 

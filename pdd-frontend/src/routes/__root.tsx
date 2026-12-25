@@ -360,6 +360,22 @@ function RootShell() {
         </header>
 
         <main className="flex-1 overflow-y-auto overflow-x-hidden pb-20 md:pb-0">
+          {store.profileSyncError && (
+            <div
+              role="status"
+              className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-xs text-text md:mx-6"
+            >
+              <span className="font-medium">{store.profileSyncError}</span>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => void store.retrySyncProfile()}
+                className="h-7 rounded-lg border-warning/40 bg-surface text-text hover:bg-surface-2"
+              >
+                Retry sync
+              </Button>
+            </div>
+          )}
           <PageTransition routeKey={location.pathname}>
             <Outlet />
           </PageTransition>
