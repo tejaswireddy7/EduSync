@@ -16,6 +16,8 @@ import {
   Stars,
 } from "react-bootstrap-icons";
 import { useDashboardStore } from "@/lib/store";
+import { useProgress } from "@/lib/useProgress";
+import { pluralize } from "@/lib/formatters";
 import { SPRING_TOKENS } from "@/lib/motion";
 import { usePreferences } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
@@ -273,13 +275,14 @@ export function StatCardsSkeleton() {
 
 export function StatCardsWeb() {
   const store = useDashboardStore();
+  const progress = useProgress();
   const navigate = useNavigate();
   const { prefersReducedMotion, haptic } = usePreferences();
 
   const carouselRef = useRef<HTMLDivElement | null>(null);
   const [activeSlide, setActiveSlide] = useState(0);
 
-  const userXp = store.user?.xp ?? 0;
+  const userXp = progress.xp;
   const prevXpRef = useRef<number>(userXp);
   const [xpSparkKey, setXpSparkKey] = useState(0);
 
@@ -291,13 +294,13 @@ export function StatCardsWeb() {
     prevXpRef.current = userXp;
   }, [userXp, haptic]);
 
-  const level = Math.floor(userXp / XP_PER_LEVEL) + 1;
-  const xpInLevel = userXp % XP_PER_LEVEL;
-  const xpRemaining = XP_PER_LEVEL - xpInLevel;
+  const level = progress.level;
+  const xpInLevel = progress.xpInLevel;
+  const xpRemaining = progress.xpToNextLevel;
   const xpSegments = 5;
   const segmentSize = XP_PER_LEVEL / xpSegments;
 
-  const streak = store.user?.streak ?? 0;
+  const streak = progress.streak;
   const targetHours = store.recommendations?.weeklyHoursTarget || 5;
   const enrolled = store.enrolledCourses || [];
   const suggested = store.suggestedCourses || store.recommendations?.courses || [];
@@ -334,9 +337,13 @@ export function StatCardsWeb() {
   );
   const targetStepIdx = currentStepIdx < LEVELS.length - 1 ? currentStepIdx + 1 : LEVELS.length - 1;
 
-  const fitScore = store.user?.careerFitScore ?? 0;
+  const fitScore = progress.careerFitScore ?? 0;
+  const hasEnoughFitData = progress.hasEnoughCareerFitData;
   const focusDomain = store.surveyAnswers?.focusDomain || "Mobile";
   const topSkills = useMemo(() => {
+    if (progress.topSkills.length > 0) {
+      return progress.topSkills.map((s) => `${s.skill} ${s.bestPct}%`);
+    }
     const courses = store.recommendations?.courses;
     if (Array.isArray(courses) && courses.length > 0) {
       const uniqueSubjects = Array.from(
@@ -347,7 +354,7 @@ export function StatCardsWeb() {
       }
     }
     return DOMAIN_TOP_SKILLS[focusDomain] || DOMAIN_TOP_SKILLS.Mobile;
-  }, [store.recommendations, focusDomain]);
+  }, [progress.topSkills, store.recommendations, focusDomain]);
 
   const nextCourseTitle =
     inProgressCourses[0]?.title ||
@@ -523,7 +530,7 @@ export function StatCardsWeb() {
               >
                 <Fire className="h-4 w-4 text-warning" aria-hidden="true" />
                 <span className="tabular-nums">
-                  <AnimatedNumber value={streak} /> {streak === 1 ? "day" : "days"}
+                  {pluralize(streak, "day streak", "days streak")}
                 </span>
               </div>
 
@@ -816,7 +823,7 @@ export function StatCardsWeb() {
                 aria-label="Open Career Fit Score details"
                 onClick={() => {
                   haptic("tap");
-                  navigate({ to: fitScore > 0 ? "/evaluation" : "/assessments" });
+                  navigate({ to: hasEnoughFitData ? "/evaluation" : "/assessments" });
                 }}
                 className="absolute inset-0 z-0 rounded-[20px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               />
@@ -824,25 +831,27 @@ export function StatCardsWeb() {
                 <div className="pointer-events-auto">
                   <IconTile
                     tone="warning"
-                    tooltip="Measures how ready your verified skills are for target roles."
+                    tooltip="Weighted average of your best verified scores across target-role skills."
                   >
                     <BriefcaseFill className="h-5 w-5" aria-hidden="true" />
                   </IconTile>
                 </div>
-                <TrendChip value={fitScore > 0 ? "+3%" : undefined} />
               </div>
 
               <div className="pointer-events-none relative z-10 mt-2 flex flex-col items-center text-center">
                 <p className="text-xs font-semibold text-text-muted self-start">
                   Career Fit Score
                 </p>
-                <CareerSemicircleGauge score={fitScore} locked={fitScore === 0} />
+                <CareerSemicircleGauge score={fitScore} locked={!hasEnoughFitData} />
               </div>
 
-              {fitScore === 0 ? (
+              {!hasEnoughFitData ? (
                 <div className="pointer-events-none relative z-10 mt-2 flex flex-col items-center gap-2 text-center">
-                  <p className="text-xs leading-snug text-text-muted">
-                    Take an assessment to unlock your score
+                  <p className="text-xs font-semibold text-text">
+                    Not enough data
+                  </p>
+                  <p className="text-[11px] leading-snug text-text-muted">
+                    Complete 1 graded assessment to unlock
                   </p>
                   <Button
                     size="xs"

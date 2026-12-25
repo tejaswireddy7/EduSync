@@ -10,11 +10,16 @@ import { applyAccurateCourseDurations } from "./course-catalog";
 import { supabase } from "./supabase";
 import { toast } from "../components/ui/toast";
 import {
+  CareerFitDetails,
   clampXp,
+  computeCareerFitScore,
   computeLatePenalty,
+  computeScaledAssessmentXp,
   parseDeadlineWithYear,
   preserveProgressOnAuthTransition,
+  XpTransaction,
 } from "./xp-rules";
+import { computeNextStreakOnLogin } from "./formatters";
 import {
   LEGACY_THEME_STORAGE_KEY,
   THEME_STORAGE_KEY,
@@ -36,6 +41,8 @@ import {
   fetchDBUserEnrollments,
   enrollInDBCourse,
   saveDBRecommendations,
+  fetchXpTransactions,
+  recordXpTransaction,
 } from "./supabase-db";
 
 function parseDeadline(deadline: string): Date | null {
@@ -85,6 +92,8 @@ export interface DashboardState {
   isRecoveringPassword: boolean;
   isProfileHydrated: boolean;
   profileSyncError: string | null;
+  xpTransactions: XpTransaction[];
+  careerFitDetails: CareerFitDetails;
 }
 
 // Default initial state
@@ -108,6 +117,8 @@ const DEFAULT_STATE: DashboardState = {
   isRecoveringPassword: false,
   isProfileHydrated: false,
   profileSyncError: null,
+  xpTransactions: [],
+  careerFitDetails: { score: null, hasEnoughData: false, topSkills: [] },
 };
 
 // Internal store variables
@@ -186,9 +197,9 @@ if (typeof window !== "undefined" && window.localStorage) {
               parsedRecs.courses = applyAccurateCourseDurations(parsedRecs.courses);
             }
             state.recommendations = parsedRecs;
-          } catch (e) {}
+          } catch (e) { }
         }
-      } catch (e) {}
+      } catch (e) { }
     }
   }
 }
@@ -263,21 +274,21 @@ export function useDashboardStore() {
             if (savedAnswers) {
               hydratedSurveyAnswers = JSON.parse(savedAnswers);
             }
-          } catch (e) {}
+          } catch (e) { }
         }
 
         const savedEnrolled = window.localStorage.getItem(`enrolled_courses_${lastUserId}`);
         if (savedEnrolled) {
           try {
             hydratedEnrolled = applyAccurateCourseDurations(JSON.parse(savedEnrolled));
-          } catch (e) {}
+          } catch (e) { }
         }
 
         const savedSuggested = window.localStorage.getItem(`suggested_courses_${lastUserId}`);
         if (savedSuggested) {
           try {
             hydratedSuggested = applyAccurateCourseDurations(JSON.parse(savedSuggested));
-          } catch (e) {}
+          } catch (e) { }
         }
 
         const savedRecs = window.localStorage.getItem(`recommendations_${lastUserId}`);
@@ -288,14 +299,14 @@ export function useDashboardStore() {
               parsedRecs.courses = applyAccurateCourseDurations(parsedRecs.courses);
             }
             hydratedRecs = parsedRecs;
-          } catch (e) {}
+          } catch (e) { }
         }
       }
 
       const hydratedTheme = normalizeThemeId(
         window.localStorage.getItem(THEME_STORAGE_KEY) ||
-          window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY) ||
-          (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "midnight" : "aurora"),
+        window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY) ||
+        (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "midnight" : "aurora"),
       );
 
       updateState({
@@ -307,27 +318,27 @@ export function useDashboardStore() {
         ...(hydratedRecs ? { recommendations: hydratedRecs } : {}),
         ...(hydratedUser && !state.isProfileHydrated
           ? {
-              user: preserveProgressOnAuthTransition(
-                state.user,
-                {
-                  id: hydratedUser.id,
-                  name: hydratedUser.name,
-                  email: hydratedUser.email,
-                  registeredAt: hydratedUser.registeredAt,
-                },
-                {
-                  streak: hydratedUser.streak,
-                  coursesCompleted: hydratedUser.coursesCompleted,
-                  careerFitScore: hydratedUser.careerFitScore,
-                  xp: hydratedUser.xp,
-                  registeredAt: hydratedUser.registeredAt,
-                },
-              ),
-              token: hydratedToken,
-              surveyCompleted: hydratedSurveyCompleted,
-              surveyAnswers: hydratedSurveyAnswers,
-              isLoadingProfile: false,
-            }
+            user: preserveProgressOnAuthTransition(
+              state.user,
+              {
+                id: hydratedUser.id,
+                name: hydratedUser.name,
+                email: hydratedUser.email,
+                registeredAt: hydratedUser.registeredAt,
+              },
+              {
+                streak: hydratedUser.streak,
+                coursesCompleted: hydratedUser.coursesCompleted,
+                careerFitScore: hydratedUser.careerFitScore,
+                xp: hydratedUser.xp,
+                registeredAt: hydratedUser.registeredAt,
+              },
+            ),
+            token: hydratedToken,
+            surveyCompleted: hydratedSurveyCompleted,
+            surveyAnswers: hydratedSurveyAnswers,
+            isLoadingProfile: false,
+          }
           : {}),
       });
     }
@@ -445,6 +456,16 @@ export function useDashboardStore() {
           xp: nextXp,
         });
 
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const penTx = await recordXpTransaction(userId, {
+          delta: -xpDeducted,
+          reason: "Overdue assessment penalty (capped at 50%)",
+          ref_id: `penalty:batch:${todayStr}`,
+        });
+        if (penTx) {
+          updateState({ xpTransactions: [penTx, ...state.xpTransactions] });
+        }
+
         toast.warning(
           `Overdue assessment notice: -${xpDeducted} XP applied (capped at 50% of reward).`,
           {
@@ -491,7 +512,7 @@ export function useDashboardStore() {
         if (saved) {
           try {
             cachedProfile = JSON.parse(saved);
-          } catch (e) {}
+          } catch (e) { }
         }
       }
 
@@ -566,7 +587,7 @@ export function useDashboardStore() {
                     progress:
                       progressMap[c.title] !== undefined ? progressMap[c.title] : c.progress,
                   }));
-                } catch (e) {}
+                } catch (e) { }
               }
             }
 
@@ -752,7 +773,7 @@ export function useDashboardStore() {
                     progress:
                       progressMap[c.title] !== undefined ? progressMap[c.title] : c.progress,
                   }));
-                } catch (e) {}
+                } catch (e) { }
               }
             }
 
@@ -878,7 +899,7 @@ export function useDashboardStore() {
                 ...c,
                 progress: progressMap[c.title] !== undefined ? progressMap[c.title] : c.progress,
               }));
-            } catch (e) {}
+            } catch (e) { }
           }
         }
         return normalizedCourses;
@@ -1001,14 +1022,14 @@ export function useDashboardStore() {
             userId
               ? getNextAssessmentTitle(userId, answers.focusDomain, answers.proficiency)
               : Promise.resolve(
-                  answers.focusDomain === "Frontend"
-                    ? "React State & Styling Quiz"
-                    : answers.focusDomain === "Backend"
-                      ? "Dockerized Server Setup Challenge"
-                      : answers.focusDomain === "Mobile"
-                        ? "App Navigation & Screen Mapping"
-                        : "PyTorch Data Loading & Gradient descent",
-                ),
+                answers.focusDomain === "Frontend"
+                  ? "React State & Styling Quiz"
+                  : answers.focusDomain === "Backend"
+                    ? "Dockerized Server Setup Challenge"
+                    : answers.focusDomain === "Mobile"
+                      ? "App Navigation & Screen Mapping"
+                      : "PyTorch Data Loading & Gradient descent",
+              ),
           ]);
 
           const coursesWithProgress = overlayProgress(courses);
@@ -1136,14 +1157,14 @@ export function useDashboardStore() {
           session?.user
             ? getNextAssessmentTitle(session.user.id, answers.focusDomain, answers.proficiency)
             : Promise.resolve(
-                answers.focusDomain === "Frontend"
-                  ? "React State & Styling Quiz"
-                  : answers.focusDomain === "Backend"
-                    ? "Dockerized Server Setup Challenge"
-                    : answers.focusDomain === "Mobile"
-                      ? "App Navigation & Screen Mapping"
-                      : "PyTorch Data Loading & Gradient descent",
-              ),
+              answers.focusDomain === "Frontend"
+                ? "React State & Styling Quiz"
+                : answers.focusDomain === "Backend"
+                  ? "Dockerized Server Setup Challenge"
+                  : answers.focusDomain === "Mobile"
+                    ? "App Navigation & Screen Mapping"
+                    : "PyTorch Data Loading & Gradient descent",
+            ),
         ]);
 
         const overlayProgress = (coursesList: any[]) => {
@@ -1157,7 +1178,7 @@ export function useDashboardStore() {
                   ...c,
                   progress: progressMap[c.title] !== undefined ? progressMap[c.title] : c.progress,
                 }));
-              } catch (e) {}
+              } catch (e) { }
             }
           }
           return coursesList;
@@ -1260,7 +1281,7 @@ export function useDashboardStore() {
                 ...c,
                 progress: progressMap[c.title] !== undefined ? progressMap[c.title] : c.progress,
               }));
-            } catch (e) {}
+            } catch (e) { }
           }
         }
 
@@ -1367,7 +1388,7 @@ export function useDashboardStore() {
       const nextUser = {
         ...prevUser,
         coursesCompleted: completedCount,
-        xp: (prevUser.xp || 0) + 100,
+        xp: clampXp((prevUser.xp || 0) + 100),
       };
 
       updateState({
@@ -1375,6 +1396,17 @@ export function useDashboardStore() {
         recommendations: nextRecs,
         enrolledCourses: nextEnrolled,
       });
+
+      if (prevUser.id) {
+        const courseTx = await recordXpTransaction(prevUser.id, {
+          delta: 100,
+          reason: `Completed course: ${courseTitle}`,
+          ref_id: `course:${courseTitle.toLowerCase()}`,
+        });
+        if (courseTx) {
+          updateState({ xpTransactions: [courseTx, ...state.xpTransactions] });
+        }
+      }
 
       if (typeof window !== "undefined" && window.localStorage) {
         const email = state.user?.email || "guest";
@@ -1449,20 +1481,58 @@ export function useDashboardStore() {
       }
     },
 
-    submitAssessment: async (id: string) => {
+    submitAssessment: async (id: string, scorePct?: number | null) => {
       const prevUser = state.user;
+      const focusDomain = state.surveyAnswers?.focusDomain || "Mobile";
+      const proficiency = state.surveyAnswers?.proficiency || "Beginner";
+      const xpEarned = computeScaledAssessmentXp(800, scorePct);
+
+      let nextCareerFitScore = prevUser?.careerFitScore || 0;
+      let nextCareerFitDetails = state.careerFitDetails;
+      if (prevUser?.id) {
+        try {
+          const allAssessments = await fetchDBAssessments(prevUser.id, focusDomain, proficiency);
+          const gradedList = allAssessments
+            .filter((a: any) => a.status === "submitted" || a.id === id)
+            .map((a: any) => {
+              const explicit = a.id === id && typeof scorePct === "number" ? scorePct : a.score;
+              return {
+                subject: a.subject,
+                skills: a.skills,
+                scorePct: typeof explicit === "number" ? explicit : (scorePct ?? 75),
+              };
+            });
+          nextCareerFitDetails = computeCareerFitScore({
+            gradedAssessments: gradedList,
+            targetDomain: focusDomain,
+          });
+          if (nextCareerFitDetails.score !== null) {
+            nextCareerFitScore = nextCareerFitDetails.score;
+          }
+        } catch {
+          if (typeof scorePct === "number") {
+            nextCareerFitDetails = computeCareerFitScore({
+              gradedAssessments: [{ subject: focusDomain, skills: [focusDomain], scorePct }],
+              targetDomain: focusDomain,
+            });
+            if (nextCareerFitDetails.score !== null) nextCareerFitScore = nextCareerFitDetails.score;
+          }
+        }
+      }
+
       const nextUser = prevUser
         ? {
-            ...prevUser,
-            streak: prevUser.streak || 0,
-            careerFitScore: Math.min((prevUser.careerFitScore || 0) + 12, 100),
-            xp: (prevUser.xp || 0) + 800,
-          }
+          ...prevUser,
+          streak: prevUser.streak || 0,
+          careerFitScore: nextCareerFitScore,
+          xp: clampXp((prevUser.xp || 0) + xpEarned),
+        }
         : null;
 
       updateState({
         submittedAssessmentId: id,
         user: nextUser,
+        careerFitDetails: nextCareerFitDetails,
       });
 
       if (nextUser) {
@@ -1471,6 +1541,14 @@ export function useDashboardStore() {
           const session = sessionData.data.session;
           if (session && session.user) {
             const userId = session.user.id;
+            const assTx = await recordXpTransaction(userId, {
+              delta: xpEarned,
+              reason: `Completed assessment${typeof scorePct === "number" ? ` (${Math.round(scorePct)}%)` : ""}`,
+              ref_id: `assessment:${id}:${Date.now()}`,
+            });
+            if (assTx) {
+              updateState({ xpTransactions: [assTx, ...state.xpTransactions] });
+            }
             if (typeof window !== "undefined" && window.localStorage) {
               const saved = window.localStorage.getItem(`user_profile_${userId}`);
               const profile = saved ? JSON.parse(saved) : {};
@@ -1493,8 +1571,6 @@ export function useDashboardStore() {
             });
 
             // Update next assessment in store recommendations directly
-            const focusDomain = state.surveyAnswers?.focusDomain || "Mobile";
-            const proficiency = state.surveyAnswers?.proficiency || "Beginner";
             const nextAssessmentTitle = await getNextAssessmentTitle(
               session.user.id,
               focusDomain,
@@ -1584,7 +1660,28 @@ export function useDashboardStore() {
     },
 
     resetStore: () => {
+      const prevUserId = state.user?.id;
+      const prevEmail = state.user?.email;
       hasHydratedSession = false;
+
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.removeItem("last_logged_in_user_id");
+        window.localStorage.removeItem("supabase_session_token");
+        if (prevUserId) {
+          const keysToRemove: string[] = [];
+          for (let i = 0; i < window.localStorage.length; i++) {
+            const k = window.localStorage.key(i);
+            if (
+              k &&
+              (k.includes(prevUserId) || (prevEmail && k.includes(prevEmail)))
+            ) {
+              keysToRemove.push(k);
+            }
+          }
+          keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+        }
+      }
+
       updateState({
         ...DEFAULT_STATE,
         lastSurveyDate: null,
@@ -1594,6 +1691,9 @@ export function useDashboardStore() {
         token: null,
         recommendations: null,
         isLoadingRecommendations: false,
+        xpTransactions: [],
+        careerFitDetails: { score: null, hasEnoughData: false, topSkills: [] },
+        profileSyncError: null,
       });
     },
 
@@ -1609,8 +1709,8 @@ export function useDashboardStore() {
         const savedToken = window.localStorage.getItem("supabase_session_token");
         const savedTheme = normalizeThemeId(
           window.localStorage.getItem(THEME_STORAGE_KEY) ||
-            window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY) ||
-            "aurora",
+          window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY) ||
+          "aurora",
         );
 
         const nextState: Partial<DashboardState> = {
@@ -1655,7 +1755,7 @@ export function useDashboardStore() {
               if (savedSuggested) {
                 nextState.suggestedCourses = JSON.parse(savedSuggested);
               }
-            } catch (e) {}
+            } catch (e) { }
           }
         }
         updateState(nextState);
@@ -1708,7 +1808,7 @@ async function syncProfile(userId: string, userEmail: string, userName: string, 
       if (saved) {
         try {
           cachedProfile = JSON.parse(saved);
-        } catch (e) {}
+        } catch (e) { }
       }
     }
 
@@ -1760,36 +1860,17 @@ async function syncProfile(userId: string, userEmail: string, userName: string, 
           : "";
       finalCoursesCompleted = profile.courses_completed ?? profile.coursesCompleted ?? 0;
       finalCareerFitScore = profile.career_fit_score ?? profile.careerFitScore ?? 0;
-      finalXp = profile.xp ?? 0;
-
-      if (!lastActiveStr) {
-        // If no last active date, initialize streak to 1
-        finalStreak = 1;
-      } else if (lastActiveStr === todayStr) {
-        // Already logged in today, keep the same streak (heal 0 to 1)
-        finalStreak = profile.streak && profile.streak > 0 ? profile.streak : 1;
-      } else {
-        // Calculate calendar difference
-        const localToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        const lastActiveDateObj = new Date(profile.last_active_date || profile.lastActiveDate);
-        const localLastActive = new Date(
-          lastActiveDateObj.getFullYear(),
-          lastActiveDateObj.getMonth(),
-          lastActiveDateObj.getDate(),
-        );
-
-        const diffTime = Math.abs(localToday.getTime() - localLastActive.getTime());
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-        if (diffDays === 1) {
-          // Consecutive day: increment streak (heal 0 to 0 + 1)
-          const baseStreak = profile.streak && profile.streak > 0 ? profile.streak : 0;
-          finalStreak = baseStreak + 1;
-        } else {
-          // Missed a day: reset streak to 1 for today's activity
-          finalStreak = 1;
-        }
+      const rawDbXp = profile.xp ?? 0;
+      if (typeof rawDbXp === "number" && rawDbXp < 0) {
+        console.warn("[XP Guard] API returned negative XP value:", rawDbXp, "clamping to 0.");
       }
+      finalXp = clampXp(rawDbXp);
+
+      finalStreak = computeNextStreakOnLogin(
+        profile.streak ?? 0,
+        profile.last_active_date || profile.lastActiveDate || null,
+        now,
+      );
 
       await saveDBProfile(userId, {
         streak: finalStreak,
@@ -1822,14 +1903,48 @@ async function syncProfile(userId: string, userEmail: string, userName: string, 
       if (saved) {
         try {
           localAnswers = JSON.parse(saved);
-        } catch (e) {}
+        } catch (e) { }
       }
     }
+
+    const activeDomain =
+      profile?.focus_domain || profile?.focusDomain || localAnswers?.focusDomain || "Mobile";
+    const activeProficiency =
+      profile?.proficiency || localAnswers?.proficiency || "Beginner";
+    const [ledger, syncedAssessments] = await Promise.all([
+      fetchXpTransactions(userId),
+      fetchDBAssessments(userId, activeDomain, activeProficiency).catch(() => []),
+    ]);
+    const gradedAssessments = (syncedAssessments || [])
+      .filter((a: any) => a.status === "submitted")
+      .map((a: any) => ({
+        subject: a.subject,
+        skills: a.skills,
+        scorePct: typeof a.score === "number" ? a.score : null,
+      }));
+    const computedFit = computeCareerFitScore({
+      gradedAssessments,
+      targetDomain: activeDomain,
+    });
+    const resolvedFitScore =
+      computedFit.hasEnoughData && computedFit.score !== null
+        ? computedFit.score
+        : finalCareerFitScore;
 
     updateState({
       isLoadingProfile: false,
       isProfileHydrated: true,
       profileSyncError: null,
+      xpTransactions: ledger,
+      careerFitDetails: computedFit.hasEnoughData
+        ? computedFit
+        : finalCareerFitScore > 0
+          ? {
+            score: finalCareerFitScore,
+            hasEnoughData: true,
+            topSkills: [{ skill: activeDomain, bestPct: finalCareerFitScore, weight: 1 }],
+          }
+          : { score: null, hasEnoughData: false, topSkills: [] },
       user: {
         id: userId,
         name: profile?.name || userName,
@@ -1839,16 +1954,16 @@ async function syncProfile(userId: string, userEmail: string, userName: string, 
         ).getTime(),
         streak: finalStreak,
         coursesCompleted: finalCoursesCompleted,
-        careerFitScore: finalCareerFitScore,
+        careerFitScore: resolvedFitScore,
         xp: clampXp(finalXp),
       },
       surveyCompleted:
         localSurveyDone ||
         (profile
           ? !!profile.last_survey_date ||
-            !!profile.lastSurveyDate ||
-            !!profile.focus_domain ||
-            !!profile.focusDomain
+          !!profile.lastSurveyDate ||
+          !!profile.focus_domain ||
+          !!profile.focusDomain
           : false),
       lastSurveyDate:
         profile?.last_survey_date || profile?.lastSurveyDate
@@ -1859,10 +1974,10 @@ async function syncProfile(userId: string, userEmail: string, userName: string, 
       surveyAnswers:
         profile && (profile.focus_domain || profile.focusDomain)
           ? {
-              focusDomain: profile.focus_domain || profile.focusDomain,
-              proficiency: profile.proficiency || "Beginner",
-              learningHours: profile.learning_hours || profile.learningHours || 5,
-            }
+            focusDomain: profile.focus_domain || profile.focusDomain,
+            proficiency: profile.proficiency || "Beginner",
+            learningHours: profile.learning_hours || profile.learningHours || 5,
+          }
           : localAnswers || null,
     });
   } catch (err) {
@@ -1919,13 +2034,13 @@ supabase.auth.onAuthStateChange((event: any, session: any) => {
     if (savedProfile) {
       try {
         cachedProfile = JSON.parse(savedProfile);
-      } catch (e) {}
+      } catch (e) { }
     }
     const savedAnswers = window.localStorage.getItem(`survey_answers_${userEmail}`);
     if (savedAnswers) {
       try {
         cachedAnswers = JSON.parse(savedAnswers);
-      } catch (e) {}
+      } catch (e) { }
     }
   }
 

@@ -1,8 +1,10 @@
 import React from "react";
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { Bell, ChevronRight, Fire, HouseDoor } from "react-bootstrap-icons";
+import { Bell, ChevronRight, HouseDoor } from "react-bootstrap-icons";
 import { useDashboardStore, themeColors, normalizeThemeId } from "../../lib/store";
+import { useNotifications } from "../../lib/notifications-store";
+import { useProgress } from "../../lib/useProgress";
 import { THEMES } from "../../lib/tokens";
 import { BootstrapIcon } from "../ui/BootstrapIcon";
 
@@ -54,8 +56,31 @@ export function Header({
   showGreeting,
 }: HeaderProps) {
   const store = useDashboardStore();
-  const userName = store.user?.name || "Student";
+  const progress = useProgress();
+  const userName = progress.userName;
   const [showNotifications, setShowNotifications] = React.useState(false);
+
+  const openAssessmentsCount = React.useMemo(() => {
+    if (typeof window === "undefined" || !window.localStorage || !progress.userId) return 0;
+    const domain = store.surveyAnswers?.focusDomain || "Mobile";
+    try {
+      const raw = window.localStorage.getItem(`assessments_${progress.userId}_${domain}`);
+      if (!raw) return 0;
+      const list = JSON.parse(raw);
+      return Array.isArray(list) ? list.filter((a: any) => a.status !== "submitted").length : 0;
+    } catch {
+      return 0;
+    }
+  }, [progress.userId, store.surveyAnswers?.focusDomain]);
+
+  const { notifications, unreadCount, markAllRead } = useNotifications({
+    userId: progress.userId,
+    streak: progress.streak,
+    coursesCompleted: progress.coursesCompleted,
+    openAssessmentsCount,
+    unreadMessagesCount: 0,
+    focusDomain: store.surveyAnswers?.focusDomain,
+  });
 
   const themeId = normalizeThemeId(store.appTheme);
   const themeDef = THEMES[themeId];
@@ -72,41 +97,6 @@ export function Header({
   const resolvedSubtitle = subtitle || routeMeta?.subtitle;
   const resolvedBreadcrumb = breadcrumb || routeMeta?.breadcrumb || ["Home", resolvedTitle];
 
-  const notifications: Array<{ id: string; text: string; time: string; read: boolean }> = [];
-  if (store.user?.streak && store.user.streak > 0) {
-    notifications.push({
-      id: "n_streak",
-      text: `Daily study streak active! You are on a ${store.user.streak}-day streak.`,
-      time: "Just now",
-      read: false,
-    });
-  }
-  if (store.user?.coursesCompleted && store.user.coursesCompleted > 0) {
-    notifications.push({
-      id: "n_courses",
-      text: `You have completed ${store.user.coursesCompleted} pathway course${store.user.coursesCompleted > 1 ? "s" : ""}.`,
-      time: "Today",
-      read: false,
-    });
-  }
-  if (store.surveyAnswers?.focusDomain) {
-    notifications.push({
-      id: "n_domain",
-      text: `Personalized curriculum set for the ${store.surveyAnswers.focusDomain} track.`,
-      time: "Today",
-      read: true,
-    });
-  }
-
-  if (notifications.length === 0) {
-    notifications.push({
-      id: "n_empty",
-      text: "No notifications yet. Your learning path is up to date!",
-      time: "Just now",
-      read: true,
-    });
-  }
-
   const getGreeting = () => {
     const hrs = new Date().getHours();
     if (hrs < 12) return "Good morning";
@@ -115,7 +105,6 @@ export function Header({
   };
 
   if (Platform.OS === "web") {
-    const unreadCount = notifications.filter((n) => !n.read).length;
     return (
       <div className="relative z-20 mb-5 flex flex-wrap items-start justify-between gap-4 pt-1">
         <div className="min-w-0 flex-1">
@@ -168,7 +157,11 @@ export function Header({
         <div className="relative flex items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setShowNotifications((prev) => !prev)}
+            onClick={() => {
+              const nextOpen = !showNotifications;
+              setShowNotifications(nextOpen);
+              if (nextOpen) markAllRead();
+            }}
             aria-label="Toggle notifications"
             aria-expanded={showNotifications}
             className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface text-text shadow-xs transition-colors hover:bg-surface-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -178,14 +171,6 @@ export function Header({
               <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-danger" />
             )}
           </button>
-
-          <div
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-warning/30 bg-warning/15 px-3 text-xs font-bold text-text"
-            title={`${store.user?.streak ?? 0} day streak`}
-          >
-            <Fire className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
-            <span className="tabular-nums">{store.user?.streak ?? 0}</span>
-          </div>
 
           {showNotifications && (
             <div className="absolute right-0 top-12 z-50 w-72 rounded-2xl border border-border bg-surface p-3 shadow-lg">
@@ -200,15 +185,21 @@ export function Header({
                 </button>
               </div>
               <div className="space-y-1.5">
-                {notifications.map((n) => (
-                  <div
-                    key={n.id}
-                    className={`rounded-lg p-2 ${!n.read ? "bg-primary/10" : "bg-surface-2/40"}`}
-                  >
-                    <p className="text-xs leading-snug text-text">{n.text}</p>
-                    <p className="mt-1 text-[10px] text-text-muted">{n.time}</p>
-                  </div>
-                ))}
+                {notifications.length === 0 ? (
+                  <p className="py-3 text-center text-xs text-text-muted">All caught up!</p>
+                ) : (
+                  notifications.map((n) => (
+                    <a
+                      key={n.id}
+                      href={n.route}
+                      onClick={() => setShowNotifications(false)}
+                      className={`block rounded-lg p-2 transition-colors hover:bg-surface-2 ${!n.read ? "bg-primary/10" : "bg-surface-2/40"}`}
+                    >
+                      <p className="text-xs font-semibold leading-snug text-text">{n.title}</p>
+                      <p className="mt-0.5 text-[11px] leading-snug text-text-muted">{n.body}</p>
+                    </a>
+                  ))
+                )}
               </div>
             </div>
           )}
@@ -300,8 +291,8 @@ export function Header({
                     },
                   ]}
                 >
-                  <Text style={[styles.notifText, { color: currentColors.text }]}>{n.text}</Text>
-                  <Text style={[styles.notifTime, { color: currentColors.subtext }]}>{n.time}</Text>
+                  <Text style={[styles.notifText, { color: currentColors.text }]}>{n.body}</Text>
+                  <Text style={[styles.notifTime, { color: currentColors.subtext }]}>{n.timeLabel}</Text>
                 </View>
               ))}
             </View>

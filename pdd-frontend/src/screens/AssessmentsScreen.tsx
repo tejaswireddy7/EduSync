@@ -17,7 +17,9 @@ import { Header } from "../components/skillora/Header";
 import { BootstrapIcon } from "../components/ui/BootstrapIcon";
 import { useDashboardStore, themeColors } from "../lib/store";
 import { supabase } from "../lib/supabase";
-import { fetchDBAssessments, updateDBAssessment } from "../lib/supabase-db";
+import { fetchDBAssessments, saveAssessmentSubmission, updateDBAssessment } from "../lib/supabase-db";
+import { buildQuizTopicBreakdown } from "../lib/analytics-helpers";
+import { computeScaledAssessmentXp } from "../lib/xp-rules";
 import { adaptiveApi } from "../lib/api";
 import * as DocumentPicker from "expo-document-picker";
 import { useNavigate } from "@tanstack/react-router";
@@ -112,7 +114,7 @@ function parseDeadline(deadline: string): Date | null {
         return new Date(2026, monthIdx, cleanDay, hours, minutes);
       }
     }
-  } catch (e) {}
+  } catch (e) { }
   return null;
 }
 
@@ -158,7 +160,7 @@ export default function AssessmentsScreen() {
         try {
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed)) return parsed;
-        } catch (e) {}
+        } catch (e) { }
       }
     }
     return [];
@@ -201,10 +203,19 @@ export default function AssessmentsScreen() {
 
   useEffect(() => {
     loadData(items.length === 0);
+    const onFocus = () => loadData(false);
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", onFocus);
+    }
     const interval = setInterval(() => {
       loadData(false);
-    }, 4000);
-    return () => clearInterval(interval);
+    }, 45000);
+    return () => {
+      clearInterval(interval);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", onFocus);
+      }
+    };
   }, [focusDomain, userProficiency, enrolledCoursesKey]);
 
   const onRefresh = async () => {
@@ -233,6 +244,7 @@ export default function AssessmentsScreen() {
         const uid = store.user?.id;
         if (uid && typeof localStorage !== "undefined") {
           localStorage.setItem(`assessments_${uid}_${focusDomain}`, JSON.stringify(next));
+          window.dispatchEvent(new CustomEvent("edusync:assessments-updated"));
         }
       } catch {
         // Ignore storage quota errors
@@ -250,7 +262,45 @@ export default function AssessmentsScreen() {
       console.warn("Failed to update assessment in Supabase:", err);
     }
     if (patch.status === "submitted") {
-      store.submitAssessment(id);
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        const assObj = items.find((i) => i.id === id);
+        if (user && assObj) {
+          const qs = Array.isArray(assObj.questions) ? assObj.questions : [];
+          const ansMap =
+            patch.responses?.selectedAnswers && typeof patch.responses.selectedAnswers === "object"
+              ? patch.responses.selectedAnswers
+              : patch.responses || {};
+          const breakdown = buildQuizTopicBreakdown(qs, ansMap, assObj.subject || focusDomain);
+          const correctTotal = breakdown.reduce((s, b) => s + b.correct, 0);
+          const maxTotal = breakdown.reduce((s, b) => s + b.total, 0);
+          const pctScore =
+            typeof patch.score === "number"
+              ? patch.score
+              : maxTotal > 0
+                ? Math.round((correctTotal / maxTotal) * 100)
+                : 100;
+          await saveAssessmentSubmission(user.id, {
+            assessment_id: id,
+            score: maxTotal > 0 ? correctTotal : pctScore,
+            max_score: maxTotal > 0 ? maxTotal : 100,
+            xp_awarded: computeScaledAssessmentXp(800, pctScore),
+            responses: patch.responses,
+            rubric: breakdown.map((b) => ({
+              criterion: b.topic,
+              score: b.correct,
+              max: b.total,
+              note: `${b.correct} of ${b.total} correct (${b.pct}%).`,
+            })),
+            review_type: "automatic",
+          });
+        }
+      } catch (e) {
+        console.warn("Failed to record assessment submission attempt:", e);
+      }
+      store.submitAssessment(id, typeof patch.score === "number" ? patch.score : null);
     }
   };
 
@@ -426,13 +476,13 @@ function SubmissionPanel({
     ? assessment.questions
     : typeof assessment.questions === "string"
       ? (() => {
-          try {
-            const parsed = JSON.parse(assessment.questions);
-            return Array.isArray(parsed) ? parsed : [];
-          } catch {
-            return [];
-          }
-        })()
+        try {
+          const parsed = JSON.parse(assessment.questions);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
+        }
+      })()
       : [];
   const skills = Array.isArray(assessment.skills) ? assessment.skills : [];
 
@@ -1070,18 +1120,18 @@ function AssessmentList({
                 styles.listItem,
                 isActive
                   ? [
-                      styles.activeListItem,
-                      {
-                        backgroundColor: isDark
-                          ? currentColors.divider
-                          : "rgba(99, 102, 241, 0.03)",
-                        borderColor: "#6366f1",
-                      },
-                    ]
+                    styles.activeListItem,
+                    {
+                      backgroundColor: isDark
+                        ? currentColors.divider
+                        : "rgba(99, 102, 241, 0.03)",
+                      borderColor: "#6366f1",
+                    },
+                  ]
                   : [
-                      styles.inactiveListItem,
-                      { backgroundColor: currentColors.card, borderColor: currentColors.border },
-                    ],
+                    styles.inactiveListItem,
+                    { backgroundColor: currentColors.card, borderColor: currentColors.border },
+                  ],
                 isLateAssessment && {
                   backgroundColor: isDark ? "rgba(239, 68, 68, 0.08)" : "#fff5f5",
                 },

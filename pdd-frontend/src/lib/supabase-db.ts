@@ -1,5 +1,11 @@
 import { supabase } from "./supabase";
 import {
+  buildRelativeDueDateIso,
+  clampXp,
+  XpTransaction,
+} from "./xp-rules";
+import { buildQuizTopicBreakdown } from "./analytics-helpers";
+import {
   applyAccurateCourseDurations,
   formatDurationFromSeconds,
   getCourseVideoModules,
@@ -92,18 +98,23 @@ export interface DBEvaluation {
   assessment_title: string;
   score: number;
   max_score: number;
-  mentor: string;
+  mentor: string | null;
+  review_type?: "automatic" | "ai" | "mentor";
+  reviewed_at?: string | null;
   ai_feedback: string;
   rubric: Array<{ criterion: string; score: number; max: number; note: string }>;
   answers: Array<{
     q: string;
     student: string;
+    correctOption?: string;
     verdict: "correct" | "partial" | "wrong";
     marks: string;
     feedback?: string;
+    topic?: string;
   }>;
   subjects: Array<{ name: string; score: number; trend: string }>;
-  percentile_rank: string;
+  percentile_rank: string | null;
+  evaluated_at?: string;
 }
 
 // -------------------------------------------------------------
@@ -1164,11 +1175,11 @@ export async function fetchDBAssessments(
         });
 
         if (courseAssessments.length === 0) {
-          // Generate first assessment: Quiz (Index 1)
+          // Generate first assessment: Quiz (Index 1) with relative due date (+7 days from enrollment/profile anchor)
           const newAssId = `course_${courseId}_ass_1`;
           const title = `${courseTitle} Basics Quiz`;
           const startDate = now.toISOString();
-          const dueDate = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000).toISOString();
+          const dueDate = buildRelativeDueDateIso(enc.enrolled_at || enc.created_at || now, 1);
           const questions = getQuestionsForCourseAssessment(courseDomain, 1);
 
           const newAss: DBAssessment = {
@@ -1216,7 +1227,7 @@ export async function fetchDBAssessments(
                 const typeLabel = nextIdx === 2 ? "Layout Challenge" : "Comprehensive Exam";
                 const title = `${courseTitle} ${typeLabel}`;
                 const startDate = now.toISOString();
-                const dueDate = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000).toISOString();
+                const dueDate = buildRelativeDueDateIso(enc.enrolled_at || enc.created_at || now, nextIdx);
                 const questions = getQuestionsForCourseAssessment(courseDomain, nextIdx);
 
                 const newAss: DBAssessment = {
@@ -1283,14 +1294,16 @@ export async function fetchDBAssessments(
 export function formatDeadline(dateStr: string): string {
   try {
     const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) return "Upcoming";
     const options: Intl.DateTimeFormatOptions = {
       weekday: "short",
       month: "short",
       day: "numeric",
+      year: "numeric",
     };
     return d.toLocaleDateString("en-US", options) + " · 11:59 PM";
   } catch (e) {
-    return "In 3 Days";
+    return "Upcoming";
   }
 }
 
@@ -1994,28 +2007,29 @@ export async function fetchDBEvaluation(
         qLen = resolvedQuestions.length;
       }
       if (
-        existingEval.max_score !== qLen ||
-        existingEval.max_score === 15 ||
-        existingEval.max_score === 16
+        existingEval.max_score === qLen &&
+        existingEval.mentor !== "Verified by Mentor Priya M." &&
+        existingEval.rubric?.length !== 1
       ) {
-        shouldUpdateDB = true;
-      } else {
         if (typeof window !== "undefined" && window.localStorage) {
-          const cacheKey = `evaluations_${userId}`;
-          const cached = window.localStorage.getItem(cacheKey);
-          let list = cached ? JSON.parse(cached) : [];
-          list = list.filter((e: any) => e.assessment_id !== assessmentId);
-          list.push(existingEval);
-          window.localStorage.setItem(cacheKey, JSON.stringify(list));
+          window.localStorage.setItem(
+            `evaluation_${userId}_${assessmentId}`,
+            JSON.stringify(existingEval),
+          );
         }
         return existingEval as DBEvaluation;
       }
+      shouldUpdateDB = true;
     }
 
-    let dynamicEval: DBEvaluation | null = null;
+    let realEval: DBEvaluation | null = null;
 
     if (assessment) {
-      const responses = assessment.responses || {};
+      const rawResponses = assessment.responses || {};
+      const answerMap =
+        rawResponses?.selectedAnswers && typeof rawResponses.selectedAnswers === "object"
+          ? rawResponses.selectedAnswers
+          : rawResponses;
       let assIndex = 1;
       if (assessment.id.includes("_ass_")) {
         assIndex = parseInt(assessment.id.split("_ass_")[1]) || 1;
@@ -2024,149 +2038,155 @@ export async function fetchDBEvaluation(
         assessment.questions && assessment.questions.length > 0
           ? assessment.questions
           : getQuestionsForCourseAssessment(focusDomain, assIndex);
-      const isQuiz = Array.isArray(questions) && questions.length > 0;
-
-      const focusSubjectsMap: Record<string, string[]> = {
-        Frontend: [
-          "React Native / React",
-          "CSS & Flexbox Layouts",
-          "JS ES6+ Async Features",
-          "Web Performance Optimization",
-          "State Hydration",
-        ],
-        Backend: [
-          "RESTful API Protocols",
-          "NodeJS Event Loops",
-          "SQL / Database Queries",
-          "Docker Deployment",
-          "System Architecture",
-        ],
-        Mobile: [
-          "React Native Core Views",
-          "Platform UI Guidelines",
-          "Expo CLI / Bundle Sizes",
-          "State Management Hooks",
-          "Native Device Bridges",
-        ],
-        AI: [
-          "Python Core Scripting",
-          "ML Regression Analysis",
-          "Neural Networks & PyTorch",
-          "NLP Data Processing",
-          "Linear Algebra Foundations",
-        ],
-      };
-
-      const subjects = focusSubjectsMap[focusDomain] || focusSubjectsMap["Mobile"];
-
-      const seedString = assessmentId + userId + assessmentTitle;
-      let hash = 0;
-      for (let i = 0; i < seedString.length; i++) {
-        hash = seedString.charCodeAt(i) + ((hash << 5) - hash);
-      }
-      const rng = Math.abs(Math.sin(hash));
+      const isQuiz = Array.isArray(questions) && questions.length > 0 && assessment.type !== "Project";
 
       if (isQuiz) {
         let correctCount = 0;
-        const dynamicAnswers = questions.map((q: any, idx: number) => {
-          const studentAnswerIdx = responses[idx];
+        const realAnswers = questions.map((q: any, idx: number) => {
+          const studentAnswerIdx = answerMap[idx];
           const isCorrect = studentAnswerIdx === q.correctAnswer;
-          if (isCorrect) {
-            correctCount++;
-          }
-          const verdict = isCorrect ? ("correct" as const) : ("wrong" as const);
+          if (isCorrect) correctCount++;
+          const correctOpt = q.options ? q.options[q.correctAnswer] : undefined;
           return {
             q: `Q${idx + 1}. ${q.question}`,
             student:
               studentAnswerIdx !== undefined && q.options && q.options[studentAnswerIdx]
-                ? `Selected Option: ${q.options[studentAnswerIdx]}`
+                ? q.options[studentAnswerIdx]
                 : "No option selected",
-            verdict,
+            correctOption: correctOpt,
+            verdict: isCorrect ? ("correct" as const) : ("wrong" as const),
             marks: isCorrect ? "1/1" : "0/1",
-            feedback: isCorrect
-              ? "Excellent work! Your answer is correct."
-              : `Incorrect. The correct option is: ${q.options ? q.options[q.correctAnswer] : "Unknown"}`,
+            feedback:
+              q.explanation ||
+              (isCorrect
+                ? "Correct answer."
+                : correctOpt
+                  ? `Expected answer: ${correctOpt}`
+                  : undefined),
+            topic: q.topic || assessment.subject || focusDomain,
           };
         });
 
-        const dynamicRubric = generateDynamicRubric(
-          assessmentTitle,
+        // Break quiz down by actual question topic tags instead of a duplicate "Correctness" total row
+        const topicBreakdown = buildQuizTopicBreakdown(
           questions,
-          correctCount,
-          focusDomain,
-          true,
-          rng,
+          answerMap,
+          assessment.subject || focusDomain,
         );
-        const score = dynamicRubric.reduce((s, r) => s + r.score, 0);
-        const maxScore = dynamicRubric.reduce((s, r) => s + r.max, 0);
-
-        const currentEvaluationScorePercent = Math.round((correctCount / questions.length) * 100);
-        const subjectsList = calculateDynamicSubjects(
-          subjects,
-          focusDomain,
-          currentEvaluationScorePercent,
-          userId,
-          rng,
-        );
-
-        dynamicEval = {
-          assessment_id: assessmentId,
-          assessment_title: assessmentTitle,
-          score,
-          max_score: maxScore,
-          mentor: "Verified by Mentor Priya M.",
-          ai_feedback: `Based on your quiz performance, you answered ${correctCount} of ${questions.length} questions correctly. ${
-            correctCount === questions.length
-              ? "Flawless score! You have masterfully grasped all evaluated concepts."
-              : "Review the explanation for the incorrect answers to strengthen your command over these topics."
-          }`,
-          rubric: dynamicRubric,
-          answers: dynamicAnswers,
-          subjects: subjectsList,
-          percentile_rank: `Top ${Math.max(5, 100 - Math.round((correctCount / questions.length) * 20))}%`,
-        };
-      } else {
-        // Project evaluation
-        const themed = getThemedEvaluation(
-          assessmentId,
-          assessmentTitle,
-          focusDomain,
-          proficiency,
-          userId,
-        );
-        const githubUrl = responses.githubUrl || "https://github.com/user/project";
-        const selectedTemplate = responses.selectedTemplate || "Source Code Submission";
-        const filesList = Array.isArray(responses.files) ? responses.files : [];
-
-        const repoAnswers = filesList.map((f: any) => ({
-          q: `File Integrity check: ${f.name}`,
-          student: `File size: ${(f.size / 1024).toFixed(1)} KB`,
-          verdict: "correct" as const,
-          marks: "Pass",
-          feedback: `Verified file configuration for ${f.name}.`,
+        const realRubric = topicBreakdown.map((row) => ({
+          criterion: row.topic,
+          score: row.correct,
+          max: row.total,
+          note: `${row.correct} of ${row.total} correct (${row.pct}%).`,
+        }));
+        const subjectsList = topicBreakdown.map((row) => ({
+          name: row.topic,
+          score: row.pct,
+          trend: "",
         }));
 
-        if (repoAnswers.length === 0) {
-          repoAnswers.push({
-            q: "Repository Check",
-            student: `Connected repository: ${githubUrl}`,
-            verdict: "correct" as const,
-            marks: "Pass",
-            feedback: "Repository successfully indexed.",
+        realEval = {
+          assessment_id: assessmentId,
+          assessment_title: assessmentTitle,
+          score: correctCount,
+          max_score: questions.length,
+          mentor: null,
+          review_type: "automatic",
+          reviewed_at: null,
+          ai_feedback: `Automatically scored ${correctCount} of ${questions.length} questions (${Math.round((correctCount / Math.max(1, questions.length)) * 100)}%). Review missed items below or save them directly to your flashcard deck.`,
+          rubric: realRubric,
+          answers: realAnswers,
+          subjects: subjectsList,
+          percentile_rank: null,
+          evaluated_at:
+            rawResponses?.submittedAt || assessment.updated_at || new Date().toISOString(),
+        };
+      } else {
+        // Real deliverable evaluation summary based on actual uploaded metadata
+        const githubUrl = rawResponses.githubUrl || null;
+        const note = rawResponses.note || "";
+        const filesList = Array.isArray(rawResponses.files) ? rawResponses.files : [];
+        const deliverableChecks: DBEvaluation["answers"] = [];
+
+        filesList.forEach((f: any) => {
+          const fname = typeof f === "string" ? f : f?.name || "Attached file";
+          const fsize =
+            typeof f === "object" && typeof f?.size === "number"
+              ? `${(f.size / 1024).toFixed(1)} KB`
+              : "Attached";
+          deliverableChecks.push({
+            q: `Artifact: ${fname}`,
+            student: fsize,
+            verdict: "correct",
+            marks: "Submitted",
+            topic: assessment.subject || focusDomain,
+          });
+        });
+
+        if (githubUrl) {
+          deliverableChecks.push({
+            q: "Repository / Demo Link",
+            student: githubUrl,
+            verdict: "correct",
+            marks: "Submitted",
+            topic: assessment.subject || focusDomain,
+          });
+        }
+        if (note) {
+          deliverableChecks.push({
+            q: "Learner Reflection Notes",
+            student: note,
+            verdict: "correct",
+            marks: "Included",
+            topic: assessment.subject || focusDomain,
           });
         }
 
-        dynamicEval = {
-          ...themed,
-          answers: [...repoAnswers, ...themed.answers],
-          ai_feedback: `Successfully processed project "${selectedTemplate}" submitted from GitHub repository ${githubUrl}. ${themed.ai_feedback}`,
+        const explicitScore = typeof (assessment as any).score === "number" ? (assessment as any).score : null;
+        realEval = {
+          assessment_id: assessmentId,
+          assessment_title: assessmentTitle,
+          score: explicitScore ?? (deliverableChecks.length > 0 ? 1 : 0),
+          max_score: explicitScore !== null ? 100 : Math.max(1, deliverableChecks.length),
+          mentor: null,
+          review_type: "automatic",
+          reviewed_at: null,
+          ai_feedback:
+            deliverableChecks.length > 0
+              ? `Deliverable recorded with ${deliverableChecks.length} verified submission item(s). Detailed mentor review criteria appear here once graded.`
+              : "Deliverable submitted. Awaiting instructor/automated rubric evaluation.",
+          rubric:
+            explicitScore !== null
+              ? [
+                  {
+                    criterion: assessment.subject || "Deliverable",
+                    score: explicitScore,
+                    max: 100,
+                    note: "Recorded submission score.",
+                  },
+                ]
+              : [],
+          answers: deliverableChecks,
+          subjects:
+            explicitScore !== null
+              ? [{ name: assessment.subject || focusDomain, score: explicitScore, trend: "" }]
+              : [],
+          percentile_rank: null,
+          evaluated_at:
+            rawResponses?.submittedAt || assessment.updated_at || new Date().toISOString(),
         };
       }
     }
 
-    // 3. Fallback if assessment couldn't be loaded
-    if (!dynamicEval) {
-      dynamicEval = getThemedEvaluation(
+    // DEV-only demo evaluation generator (disabled in production paths)
+    const isDevMockEnabled =
+      typeof import.meta !== "undefined" &&
+      (import.meta as any).env?.DEV &&
+      typeof window !== "undefined" &&
+      window.localStorage?.getItem("edusync_dev_mock_evals") === "true";
+
+    if (!realEval && isDevMockEnabled) {
+      realEval = getThemedEvaluation(
         assessmentId,
         assessmentTitle,
         focusDomain,
@@ -2175,80 +2195,54 @@ export async function fetchDBEvaluation(
       );
     }
 
-    // Cache it locally first
-    if (typeof window !== "undefined" && window.localStorage) {
-      const cacheKey = `evaluations_${userId}`;
-      const cached = window.localStorage.getItem(cacheKey);
-      let list = cached ? JSON.parse(cached) : [];
-      list = list.filter((e: any) => e.assessment_id !== assessmentId);
-      list.push(dynamicEval);
-      window.localStorage.setItem(cacheKey, JSON.stringify(list));
+    if (!realEval) {
+      throw new Error(`No submitted evaluation record found for assessment ${assessmentId}`);
     }
 
-    // Performance trends logging removed by user request
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(
+        `evaluation_${userId}_${assessmentId}`,
+        JSON.stringify(realEval),
+      );
+    }
 
-    // 4. Save evaluation to Supabase for dynamic caching
-    const payload = {
-      ...dynamicEval,
+    const dbPayload = {
+      assessment_id: realEval.assessment_id,
+      assessment_title: realEval.assessment_title,
+      score: realEval.score,
+      max_score: realEval.max_score,
+      mentor: realEval.mentor || "Automatically graded",
+      ai_feedback: realEval.ai_feedback,
+      rubric: realEval.rubric,
+      answers: realEval.answers,
+      subjects: realEval.subjects,
+      percentile_rank: realEval.percentile_rank || "",
       user_id: userId,
     };
 
     if (shouldUpdateDB && existingEval) {
-      const { data: updated, error: updateError } = await supabase
+      await supabase
         .from("evaluations")
-        .update(payload)
+        .update(dbPayload)
         .eq("user_id", userId)
-        .eq("assessment_id", assessmentId)
-        .select()
-        .single();
-
-      if (!updateError && updated) {
-        return updated as DBEvaluation;
-      } else {
-        console.warn(
-          "fetchDBEvaluation: Failed to update database, using generated value:",
-          updateError,
-        );
-      }
-    } else {
-      const { data: inserted, error: insertError } = await supabase
-        .from("evaluations")
-        .insert(payload)
-        .select()
-        .single();
-
-      if (!insertError && inserted) {
-        return inserted as DBEvaluation;
-      } else {
-        console.warn(
-          "fetchDBEvaluation: Failed to insert to database, using generated value:",
-          insertError,
-        );
-      }
+        .eq("assessment_id", assessmentId);
+    } else if (!existingEval) {
+      await supabase.from("evaluations").insert(dbPayload);
     }
 
-    return dynamicEval;
+    return realEval;
   } catch (e) {
     logError("fetchDBEvaluation", e);
-  }
-
-  // Load from localStorage if offline/fallback
-  if (typeof window !== "undefined" && window.localStorage) {
-    const cacheKey = `evaluations_${userId}`;
-    const cached = window.localStorage.getItem(cacheKey);
-    if (cached) {
-      try {
-        const list = JSON.parse(cached);
-        const cachedEval = list.find((e: any) => e.assessment_id === assessmentId);
-        if (cachedEval) {
-          return cachedEval as DBEvaluation;
-        }
-      } catch (err) {}
+    if (typeof window !== "undefined" && window.localStorage) {
+      const perKey = window.localStorage.getItem(`evaluation_${userId}_${assessmentId}`);
+      if (perKey) {
+        try {
+          return JSON.parse(perKey) as DBEvaluation;
+        } catch {}
+      }
     }
+    throw e;
   }
-
-  // Generate fallback structure if completely failed
-  return getThemedEvaluation(assessmentId, assessmentTitle, focusDomain, proficiency, userId);
 }
 
 // Grievance filing removed by user request
@@ -3633,3 +3627,196 @@ export async function fetchDBConversationUnreadCounts(
     return {};
   }
 }
+
+// 39. XP Ledger Helpers (with resilient localStorage fallback)
+export async function fetchXpTransactions(userId: string): Promise<XpTransaction[]> {
+  const localKey = `xp_transactions_${userId}`;
+  let localRows: XpTransaction[] = [];
+  if (typeof window !== "undefined" && window.localStorage) {
+    try {
+      const raw = window.localStorage.getItem(localKey);
+      if (raw) localRows = JSON.parse(raw);
+    } catch {}
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("xp_transactions")
+      .select("*")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (!error && Array.isArray(data)) {
+      const mergedMap = new Map<string, XpTransaction>();
+      for (const row of [...data, ...localRows]) {
+        if (row?.ref_id) mergedMap.set(row.ref_id, row as XpTransaction);
+      }
+      const merged = Array.from(mergedMap.values()).sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+      );
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.setItem(localKey, JSON.stringify(merged));
+      }
+      return merged;
+    }
+  } catch {
+    // Fallback to localStorage ledger if migration not yet applied
+  }
+  return localRows.sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+  );
+}
+
+export async function recordXpTransaction(
+  userId: string,
+  tx: { delta: number; reason: string; ref_id: string },
+): Promise<XpTransaction | null> {
+  const entry: XpTransaction = {
+    id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    user_id: userId,
+    delta: Math.round(tx.delta),
+    reason: tx.reason,
+    ref_id: tx.ref_id,
+    created_at: new Date().toISOString(),
+  };
+
+  const localKey = `xp_transactions_${userId}`;
+  if (typeof window !== "undefined" && window.localStorage) {
+    try {
+      const raw = window.localStorage.getItem(localKey);
+      const list: XpTransaction[] = raw ? JSON.parse(raw) : [];
+      if (list.some((item) => item.ref_id === entry.ref_id)) {
+        return null; // Idempotent guard
+      }
+      const next = [entry, ...list].slice(0, 150);
+      window.localStorage.setItem(localKey, JSON.stringify(next));
+    } catch {}
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("xp_transactions")
+      .upsert(
+        {
+          user_id: userId,
+          delta: entry.delta,
+          reason: entry.reason,
+          ref_id: entry.ref_id,
+          created_at: entry.created_at,
+        },
+        { onConflict: "user_id,ref_id", ignoreDuplicates: true },
+      )
+      .select()
+      .maybeSingle();
+    if (!error && data) {
+      return data as XpTransaction;
+    }
+  } catch {
+    // Non-blocking fallback when xp_transactions table is absent
+  }
+
+  return entry;
+}
+
+// 40. Multi-Attempt Assessment Submissions Helpers
+export interface AssessmentSubmissionRecord {
+  id: string;
+  user_id: string;
+  assessment_id: string;
+  attempt_number: number;
+  score: number;
+  max_score: number;
+  xp_awarded: number;
+  responses?: any;
+  rubric?: Array<{ criterion: string; max: number; score: number; note?: string }>;
+  answers?: any[];
+  reviewer_name?: string | null;
+  review_type?: "automatic" | "ai" | "mentor";
+  reviewed_at?: string | null;
+  created_at: string;
+}
+
+export async function fetchAssessmentSubmissions(
+  userId: string,
+  assessmentId: string,
+): Promise<AssessmentSubmissionRecord[]> {
+  const localKey = `assessment_submissions_${userId}_${assessmentId}`;
+  let localRows: AssessmentSubmissionRecord[] = [];
+  if (typeof window !== "undefined" && window.localStorage) {
+    try {
+      const raw = window.localStorage.getItem(localKey);
+      if (raw) localRows = JSON.parse(raw);
+    } catch {}
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("assessment_submissions")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("assessment_id", assessmentId)
+      .order("attempt_number", { ascending: true });
+    if (!error && Array.isArray(data) && data.length > 0) {
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.setItem(localKey, JSON.stringify(data));
+      }
+      return data as AssessmentSubmissionRecord[];
+    }
+  } catch {
+    // Fallback to localStorage attempts when table not created yet
+  }
+  return localRows.sort((a, b) => a.attempt_number - b.attempt_number);
+}
+
+export async function saveAssessmentSubmission(
+  userId: string,
+  submission: Omit<AssessmentSubmissionRecord, "id" | "user_id" | "attempt_number" | "created_at">,
+): Promise<AssessmentSubmissionRecord> {
+  const existing = await fetchAssessmentSubmissions(userId, submission.assessment_id);
+  const nextAttempt = existing.length > 0 ? Math.max(...existing.map((e) => e.attempt_number)) + 1 : 1;
+
+  const entry: AssessmentSubmissionRecord = {
+    id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    user_id: userId,
+    attempt_number: nextAttempt,
+    created_at: new Date().toISOString(),
+    ...submission,
+  };
+
+  const localKey = `assessment_submissions_${userId}_${submission.assessment_id}`;
+  if (typeof window !== "undefined" && window.localStorage) {
+    try {
+      const nextList = [...existing, entry];
+      window.localStorage.setItem(localKey, JSON.stringify(nextList));
+    } catch {}
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("assessment_submissions")
+      .insert({
+        user_id: userId,
+        assessment_id: entry.assessment_id,
+        attempt_number: entry.attempt_number,
+        score: entry.score,
+        max_score: entry.max_score,
+        xp_awarded: entry.xp_awarded,
+        responses: entry.responses,
+        rubric: entry.rubric,
+        answers: entry.answers,
+        reviewer_name: entry.reviewer_name ?? null,
+        review_type: entry.review_type ?? "automatic",
+        reviewed_at: entry.reviewed_at ?? null,
+        created_at: entry.created_at,
+      })
+      .select()
+      .maybeSingle();
+    if (!error && data) {
+      return data as AssessmentSubmissionRecord;
+    }
+  } catch {
+    // Fallback to localStorage entry
+  }
+  return entry;
+}
+

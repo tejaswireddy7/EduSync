@@ -257,3 +257,173 @@ export function preserveProgressOnAuthTransition(
     ),
   };
 }
+
+export const DOMAIN_SKILL_WEIGHTS: Record<string, Record<string, number>> = {
+  Frontend: {
+    React: 1.5,
+    TypeScript: 1.3,
+    "UI Architecture": 1.2,
+    CSS: 1.1,
+    JavaScript: 1.3,
+    Frontend: 1.2,
+  },
+  Backend: {
+    "Node.js": 1.4,
+    SQL: 1.4,
+    "REST APIs": 1.3,
+    Docker: 1.1,
+    Backend: 1.2,
+  },
+  Mobile: {
+    "React Native": 1.5,
+    Navigation: 1.2,
+    Expo: 1.2,
+    Mobile: 1.2,
+  },
+  AI: {
+    Python: 1.4,
+    PyTorch: 1.4,
+    "Model Eval": 1.3,
+    AI: 1.2,
+  },
+};
+
+export interface XpTransaction {
+  id: string;
+  user_id: string;
+  delta: number;
+  reason: string;
+  ref_id: string;
+  created_at: string;
+}
+
+export interface CareerFitDetails {
+  score: number | null;
+  hasEnoughData: boolean;
+  topSkills: Array<{ skill: string; bestPct: number; weight: number }>;
+}
+
+/**
+ * Computes score-scaled XP for completing an assessment.
+ * Rewards proportionally to score percentage with a 10% minimum participation floor.
+ */
+export function computeScaledAssessmentXp(
+  baseReward: number = 800,
+  scorePct?: number | null,
+): number {
+  const safeBase = Math.max(0, Math.round(baseReward));
+  if (safeBase === 0) return 0;
+  if (typeof scorePct !== "number" || Number.isNaN(scorePct)) {
+    return safeBase;
+  }
+  const clampedPct = Math.max(10, Math.min(100, scorePct));
+  return Math.round((safeBase * clampedPct) / 100);
+}
+
+/**
+ * Computes Career Fit Score from verified graded assessment scores across skills,
+ * weighted by the target domain's required skills.
+ * Returns `hasEnoughData: false` and `score: null` when no graded assessments exist.
+ */
+export function computeCareerFitScore(params: {
+  gradedAssessments: Array<{
+    subject?: string;
+    skills?: string[];
+    scorePct: number | null;
+  }>;
+  targetDomain?: string | null;
+}): CareerFitDetails {
+  const { gradedAssessments, targetDomain } = params;
+  const valid = gradedAssessments.filter(
+    (a) => typeof a.scorePct === "number" && Number.isFinite(a.scorePct),
+  );
+  if (valid.length === 0) {
+    return { score: null, hasEnoughData: false, topSkills: [] };
+  }
+
+  const weightsMap = DOMAIN_SKILL_WEIGHTS[targetDomain || "Mobile"] || {};
+  const bestBySkill: Record<string, number> = {};
+
+  for (const item of valid) {
+    const pct = Math.max(0, Math.min(100, Math.round(item.scorePct!)));
+    const skillTags =
+      Array.isArray(item.skills) && item.skills.length > 0
+        ? item.skills
+        : item.subject
+          ? [item.subject]
+          : ["General"];
+
+    for (const rawSkill of skillTags) {
+      const skill = rawSkill.trim();
+      if (!skill) continue;
+      bestBySkill[skill] = Math.max(bestBySkill[skill] ?? 0, pct);
+    }
+  }
+
+  const entries = Object.entries(bestBySkill).map(([skill, bestPct]) => {
+    const exactWeight = weightsMap[skill];
+    const partialWeight =
+      exactWeight ??
+      Object.entries(weightsMap).find(([k]) =>
+        skill.toLowerCase().includes(k.toLowerCase()),
+      )?.[1] ??
+      1.0;
+    return { skill, bestPct, weight: partialWeight };
+  });
+
+  if (entries.length === 0) {
+    return { score: null, hasEnoughData: false, topSkills: [] };
+  }
+
+  const weightedSum = entries.reduce((sum, e) => sum + e.bestPct * e.weight, 0);
+  const weightTotal = entries.reduce((sum, e) => sum + e.weight, 0);
+  const computed = weightTotal > 0 ? Math.round(weightedSum / weightTotal) : 0;
+
+  return {
+    score: Math.max(0, Math.min(100, computed)),
+    hasEnoughData: true,
+    topSkills: [...entries].sort((a, b) => b.bestPct * b.weight - a.bestPct * a.weight).slice(0, 3),
+  };
+}
+
+/**
+ * Generates relative assessment due dates (days 7, 14, 21) from anchor enrollment date
+ * so newly enrolled learners never start overdue.
+ */
+export function buildRelativeDueDateIso(
+  anchorDateInput?: string | number | Date | null,
+  sequenceIndex: number = 1,
+): string {
+  const anchor = anchorDateInput ? new Date(anchorDateInput) : new Date();
+  const safeAnchor = Number.isNaN(anchor.getTime()) ? new Date() : anchor;
+  const daysOut = Math.min(3, Math.max(1, sequenceIndex)) * 7;
+  return new Date(safeAnchor.getTime() + daysOut * 24 * 60 * 60 * 1000).toISOString();
+}
+
+/**
+ * Recomputes expected user XP from historical submissions and course completions
+ * for the Phase 1 dry-run recovery script.
+ */
+export function recomputeUserXpFromRecords(input: {
+  storedXp: number;
+  signupBonusXp?: number;
+  submissions: Array<{ baseReward?: number; scorePct?: number | null }>;
+  coursesCompletedCount: number;
+  penaltiesDeducted?: number;
+}): { storedXp: number; expectedXp: number; difference: number } {
+  const signup = input.signupBonusXp ?? 100;
+  const subXp = input.submissions.reduce(
+    (sum, s) => sum + computeScaledAssessmentXp(s.baseReward ?? 800, s.scorePct),
+    0,
+  );
+  const courseXp = Math.max(0, input.coursesCompletedCount) * 100;
+  const penalties = Math.max(0, input.penaltiesDeducted ?? 0);
+  const expectedXp = clampXp(signup + subXp + courseXp - penalties);
+  const stored = clampXp(input.storedXp);
+  return {
+    storedXp: stored,
+    expectedXp,
+    difference: expectedXp - stored,
+  };
+}
+

@@ -483,18 +483,28 @@ export default function ChatScreen() {
     };
 
     pollUpdates();
-    const interval = setInterval(pollUpdates, 3000);
+    const onFocus = () => pollUpdates();
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", onFocus);
+    }
+    const interval = setInterval(pollUpdates, 30000);
 
-    // Global listener for realtime message indicators
+    // Realtime listener for messages and connection changes
     const channel = supabase
       .channel("global_messages_indicator")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "peer_messages" }, () => {
+      .on("postgres_changes", { event: "*", schema: "public", table: "peer_messages" }, () => {
+        pollUpdates();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "peer_connections" }, () => {
         pollUpdates();
       })
       .subscribe();
 
     return () => {
       clearInterval(interval);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", onFocus);
+      }
       supabase.removeChannel(channel);
     };
   }, [currentUserId, peers]);
@@ -523,7 +533,7 @@ export default function ChatScreen() {
 
     getMessagesInit();
 
-    // Set up polling fallback for read status updates
+    // Fallback sync every 30s (Realtime UPDATE handles live read-receipts)
     const readStatusInterval = setInterval(async () => {
       if (activeConv) {
         const paged = await fetchDBMessagesPaged(activeConv.id, 30, 0);
@@ -544,11 +554,28 @@ export default function ChatScreen() {
           });
         }
       }
-    }, 1500);
+    }, 30000);
 
-    // Subscribe to realtime message inserts in conversation
+    // Subscribe to realtime message inserts and read-receipt updates in conversation
     const channel = supabase
       .channel(`conversation_messages_${activeConv.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "peer_messages",
+          filter: `conversation_id=eq.${activeConv.id}`,
+        },
+        (payload) => {
+          const updatedMsg = payload.new as Message;
+          if (active) {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === updatedMsg.id ? { ...m, ...updatedMsg } : m)),
+            );
+          }
+        },
+      )
       .on(
         "postgres_changes",
         {

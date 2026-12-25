@@ -7,6 +7,7 @@ import {
   TextInput,
   TouchableOpacity,
   ActivityIndicator,
+  Platform,
 } from "react-native";
 import { BootstrapIcon } from "../components/ui/BootstrapIcon";
 import { Header } from "../components/skillora/Header";
@@ -14,6 +15,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useDashboardStore, themeColors } from "../lib/store";
 import { supabase } from "../lib/supabase";
 import { fetchDBEvaluation, DBEvaluation } from "../lib/supabase-db";
+import { EvaluationHubWeb } from "../components/evaluation/EvaluationHubWeb";
 
 export default function EvaluationScreen() {
   const store = useDashboardStore();
@@ -79,8 +81,9 @@ export default function EvaluationScreen() {
   };
 
   useEffect(() => {
+    if ((Platform.OS as string) === "web") return;
     checkSubmissions();
-    const interval = setInterval(checkSubmissions, 4000);
+    const interval = setInterval(checkSubmissions, 30000);
     return () => clearInterval(interval);
   }, [store.submittedAssessmentId, focusDomain, userProficiency]);
 
@@ -114,12 +117,22 @@ export default function EvaluationScreen() {
   };
 
   useEffect(() => {
+    if ((Platform.OS as string) === "web") return;
     loadEvaluation(!evaluation);
     const interval = setInterval(() => {
       loadEvaluation(false);
-    }, 4000);
+    }, 30000);
     return () => clearInterval(interval);
   }, [submittedId, focusDomain, userProficiency, submittedTitle]);
+
+  if ((Platform.OS as string) === "web") {
+    return (
+      <EvaluationHubWeb
+        focusDomain={focusDomain}
+        proficiency={userProficiency}
+      />
+    );
+  }
 
   if (!submittedId) {
     return (

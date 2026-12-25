@@ -31,12 +31,23 @@ export default function DashboardScreen() {
     if (store.token) {
       store.fetchRecommendations();
     }
+    const onFocus = () => {
+      if (store.token) store.fetchRecommendations();
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", onFocus);
+    }
     const interval = setInterval(() => {
       if (store.token) {
         store.fetchRecommendations();
       }
-    }, 4000);
-    return () => clearInterval(interval);
+    }, 45000);
+    return () => {
+      clearInterval(interval);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", onFocus);
+      }
+    };
   }, [store.token, focusDomain, proficiency]);
 
   const onRefresh = async () => {

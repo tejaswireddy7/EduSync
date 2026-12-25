@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/command";
 import { useTheme } from "@/lib/theme";
 import { useDashboardStore } from "@/lib/store";
+import { useNotifications } from "@/lib/notifications-store";
 import { toast } from "@/components/ui/toast";
 
 interface CommandPaletteProps {
@@ -110,9 +111,22 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     [store.cachedMaterials],
   );
 
-  const goTo = (to: string) => {
+  const cachedAssessments = useMemo(() => {
+    if (typeof window === "undefined" || !window.localStorage || !store.user?.id) return [];
+    const domain = store.surveyAnswers?.focusDomain || "Mobile";
+    try {
+      const raw = window.localStorage.getItem(`assessments_${store.user.id}_${domain}`);
+      if (!raw) return [];
+      const list = JSON.parse(raw);
+      return Array.isArray(list) ? list.slice(0, 6) : [];
+    } catch {
+      return [];
+    }
+  }, [store.user?.id, store.surveyAnswers?.focusDomain, open]);
+
+  const goTo = (to: string, search?: Record<string, string>) => {
     onOpenChange(false);
-    navigate({ to: to as any });
+    navigate({ to: to as any, ...(search ? { search: search as any } : {}) });
   };
 
   return (
@@ -146,13 +160,32 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                 <CommandItem
                   key={course.id}
                   value={`course ${course.title} ${course.domain || ""}`}
-                  onSelect={() => goTo("/")}
+                  onSelect={() => goTo("/course-learn", { course: course.title })}
                 >
                   <BookOpen className="text-accent" />
                   <span className="truncate">{course.title}</span>
                   {course.progress !== undefined && (
                     <CommandShortcut>{course.progress}%</CommandShortcut>
                   )}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </>
+        )}
+
+        {cachedAssessments.length > 0 && (
+          <>
+            <CommandSeparator />
+            <CommandGroup heading="Assessments">
+              {cachedAssessments.map((ass: any) => (
+                <CommandItem
+                  key={ass.id}
+                  value={`assessment ${ass.title} ${ass.subject || ""}`}
+                  onSelect={() => goTo("/assessments")}
+                >
+                  <ClipboardCheck className="text-warning" />
+                  <span className="truncate">{ass.title}</span>
+                  <CommandShortcut>{ass.status === "submitted" ? "Done" : "Open"}</CommandShortcut>
                 </CommandItem>
               ))}
             </CommandGroup>
