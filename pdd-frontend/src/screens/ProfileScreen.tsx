@@ -12,9 +12,11 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
-import { useDashboardStore } from "../lib/store";
+import { useDashboardStore, themeColors as storeThemeColors, normalizeThemeId } from "../lib/store";
+import { THEMES } from "../lib/tokens";
 import { supabase } from "../lib/supabase";
 import { SurveyModal } from "../components/skillora/SurveyModal";
+import { ProfileWeb } from "../components/profile/ProfileWeb";
 
 const themeColors = {
   light: {
@@ -118,9 +120,9 @@ export default function ProfileScreen() {
 
   // Settings States
   const [pushNotifs, setPushNotifs] = useState(true);
-  const appTheme = store.appTheme || "light";
-  const currentColors = themeColors[appTheme as "light" | "dark"] || themeColors.light;
-  const isDark = appTheme === "dark";
+  const themeId = normalizeThemeId(store.appTheme);
+  const currentColors = storeThemeColors[themeId] || themeColors.light;
+  const isDark = THEMES[themeId].isDark;
 
   // Password Reset States
   const [newPassword, setNewPassword] = useState("");
@@ -250,6 +252,26 @@ export default function ProfileScreen() {
     };
   });
 
+  if (Platform.OS === "web") {
+    return (
+      <ProfileWeb
+        achievementsRaw={dbAchievements}
+        blockedUsers={blockedUsers}
+        loadingBlocked={loadingBlocked}
+        pushNotifs={pushNotifs}
+        setPushNotifs={setPushNotifs}
+        newPassword={newPassword}
+        confirmPassword={confirmPassword}
+        isUpdatingPassword={isUpdatingPassword}
+        setNewPassword={setNewPassword}
+        setConfirmPassword={setConfirmPassword}
+        handleUpdatePassword={handleUpdatePassword}
+        handleUnblock={handleUnblock}
+        handleLogout={handleLogout}
+      />
+    );
+  }
+
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: currentColors.background }]}
@@ -300,7 +322,7 @@ export default function ProfileScreen() {
         <View style={styles.cardHeader}>
           <BootstrapIcon name="fire" size={20} color="#f97316" />
           <Text style={[styles.cardTitle, { color: currentColors.text }]}>
-            Study Streak Options
+            Study streak
           </Text>
         </View>
         <View
@@ -312,7 +334,9 @@ export default function ProfileScreen() {
             },
           ]}
         >
-          <Text style={styles.streakCount}>{streak} Days Active</Text>
+          <Text style={styles.streakCount}>
+            {streak === 1 ? "1 day streak" : `${streak} days streak`}
+          </Text>
           <Text style={[styles.streakDesc, { color: currentColors.subtext }]}>
             {streak > 0
               ? "Awesome work! Keep logging in daily to secure your learning streak and claim streak bonus rewards."
@@ -637,8 +661,28 @@ export default function ProfileScreen() {
                 { key: "dark", label: "Dark Mode", color: "#818cf8" },
               ] as const
             ).map((th) => {
-              const selected = appTheme === th.key;
-              return (
+              const selected = themeId === (th.key === "dark" ? "midnight" : "aurora");
+              if (Platform.OS === "web") {
+    return (
+      <ProfileWeb
+        achievementsRaw={dbAchievements}
+        blockedUsers={blockedUsers}
+        loadingBlocked={loadingBlocked}
+        pushNotifs={pushNotifs}
+        setPushNotifs={setPushNotifs}
+        newPassword={newPassword}
+        confirmPassword={confirmPassword}
+        isUpdatingPassword={isUpdatingPassword}
+        setNewPassword={setNewPassword}
+        setConfirmPassword={setConfirmPassword}
+        handleUpdatePassword={handleUpdatePassword}
+        handleUnblock={handleUnblock}
+        handleLogout={handleLogout}
+      />
+    );
+  }
+
+  return (
                 <TouchableOpacity
                   key={th.key}
                   style={[
