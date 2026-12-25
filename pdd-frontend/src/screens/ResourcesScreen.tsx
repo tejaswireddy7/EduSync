@@ -18,7 +18,9 @@ import {
 } from "react-native";
 import { Feather, FontAwesome, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Header } from "../components/skillora/Header";
-import { useDashboardStore, themeColors } from "../lib/store";
+import { useDashboardStore, themeColors, normalizeThemeId } from "../lib/store";
+import { ResourcesHubWeb } from "../components/resources/ResourcesHubWeb";
+import type { UploadPayload } from "../components/resources/UploadResourceModal";
 import { fetchDBResources } from "../lib/supabase-db";
 import { supabase } from "../lib/supabase";
 import { WebView } from "react-native-webview";
@@ -145,9 +147,9 @@ const SOURCE_TABS = ["All", "🤖 AI Web Discovery", "👥 Community Uploads"] a
 
 export default function ResourcesScreen() {
   const store = useDashboardStore();
-  const appTheme = store.appTheme || "light";
-  const currentColors = themeColors[appTheme as "light" | "dark"] || themeColors.light;
-  const isDark = appTheme === "dark";
+  const themeId = normalizeThemeId(store.appTheme);
+  const currentColors = themeColors[themeId] || themeColors.aurora;
+  const isDark = themeId === "midnight" || themeId === "contrast";
 
   const focusDomain = store.surveyAnswers?.focusDomain || "Mobile";
   const userProficiency = store.surveyAnswers?.proficiency || "Beginner";
@@ -503,6 +505,91 @@ export default function ResourcesScreen() {
     setSelectedFileContent(null);
     setShowUploadModal(false);
   };
+
+  const handlePublishWebResource = async (payload: UploadPayload) => {
+    const uploadedResource: Resource = {
+      id: `uploaded_${Date.now()}`,
+      title: payload.title,
+      subject: payload.subject,
+      level: payload.level,
+      type: payload.type,
+      description: payload.description || undefined,
+      tags: payload.tags,
+      url: payload.url || undefined,
+      rating: 5.0,
+      downloads: 1,
+      trending: true,
+      author: store.user?.name || "Anonymous Learner",
+      fileName: payload.fileName,
+      fileType: payload.fileType || undefined,
+      fileContent: payload.fileContent || undefined,
+      userId: activeUserId || undefined,
+      ai_match_percentage: 95,
+      is_ai_curated: false,
+    };
+
+    setResources((prev) => [uploadedResource, ...prev]);
+
+    if (typeof window !== "undefined" && window.localStorage) {
+      const local = window.localStorage.getItem("uploaded_resources");
+      const localItems = local ? JSON.parse(local) : [];
+      window.localStorage.setItem(
+        "uploaded_resources",
+        JSON.stringify([uploadedResource, ...localItems]),
+      );
+    }
+
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      const authorName = user?.user_metadata?.full_name || store.user?.name || "Anonymous Learner";
+
+      const { error } = await supabase.from("resources").insert({
+        id: uploadedResource.id,
+        title: uploadedResource.title,
+        subject: uploadedResource.subject,
+        level: uploadedResource.level,
+        type: uploadedResource.type,
+        rating: uploadedResource.rating,
+        downloads: uploadedResource.downloads,
+        trending: uploadedResource.trending,
+        author: authorName,
+        focus_domain: uploadedResource.subject,
+        course_title: payload.courseTitle,
+        file_name: uploadedResource.fileName,
+        file_type: uploadedResource.fileType,
+        file_content: uploadedResource.fileContent,
+        user_id: activeUserId,
+      });
+      if (error) {
+        console.warn("Database insert warning:", error);
+      } else {
+        loadResources();
+      }
+    } catch (e) {
+      console.warn("Failed to upload resource to Supabase:", e);
+    }
+  };
+
+  if (Platform.OS === "web") {
+    return (
+      <ResourcesHubWeb
+        rawResources={resources}
+        loading={loading}
+        activeUserId={activeUserId}
+        availableCourses={availableCourses}
+        onPublishResource={handlePublishWebResource}
+        onDeleteResource={handleDeleteResource}
+        onOpenExternalSideEffects={handleOpenResource}
+        videoUrl={videoUrl}
+        videoTitle={videoTitle}
+        onCloseVideo={() => setVideoUrl(null)}
+        viewingResource={viewingResource}
+        onCloseViewer={() => setViewingResource(null)}
+      />
+    );
+  }
 
   if (loading) {
     return (
@@ -1031,7 +1118,7 @@ export default function ResourcesScreen() {
                 </Text>
               </TouchableOpacity>
 
-              {Platform.OS === "web" && (
+              {(Platform.OS as string) === "web" && (
                 <input
                   type="file"
                   ref={fileInputRef}
@@ -1085,7 +1172,7 @@ export default function ResourcesScreen() {
               </TouchableOpacity>
             </View>
             <View style={styles.videoPlayerContainer}>
-              {Platform.OS === "web" ? (
+              {(Platform.OS as string) === "web" ? (
                 <iframe
                   width="100%"
                   height="100%"
@@ -1177,7 +1264,7 @@ export default function ResourcesScreen() {
                       resizeMode="contain"
                     />
                   ) : viewingResource.fileType?.includes("pdf") ? (
-                    Platform.OS === "web" ? (
+                    (Platform.OS as string) === "web" ? (
                       <iframe
                         src={viewingResource.fileContent}
                         style={{ width: "100%", height: 420, borderRadius: 16, border: "none" }}
@@ -1246,9 +1333,9 @@ function FilterGroup({
   onChange: (x: any) => void;
 }) {
   const store = useDashboardStore();
-  const appTheme = store.appTheme || "light";
-  const currentColors = themeColors[appTheme as "light" | "dark"] || themeColors.light;
-  const isDark = appTheme === "dark";
+  const themeId = normalizeThemeId(store.appTheme);
+  const currentColors = themeColors[themeId] || themeColors.aurora;
+  const isDark = themeId === "midnight" || themeId === "contrast";
 
   return (
     <View style={styles.group}>
