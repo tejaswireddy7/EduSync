@@ -5,99 +5,339 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
-  --radius-4xl: calc(var(--radius) + 16px);
+  /* Semantic Color Tokens */
   --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
-  --color-mint: var(--mint);
-  --color-mint-foreground: var(--mint-foreground);
-  --color-beige: var(--beige);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+
+  /* Radix / shadcn Compatibility Aliases */
+  --color-foreground: var(--text);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--text);
+  --color-secondary: var(--surface-2);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--surface-2);
+  --color-muted-foreground: var(--text-muted);
+  --color-destructive: var(--danger);
+  --color-destructive-foreground: var(--danger-foreground);
+  --color-input: var(--border);
   --color-ring: var(--ring);
-  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --shadow-soft: 0 4px 24px -8px oklch(0.65 0.18 252 / 0.12), 0 2px 8px -2px oklch(0.2 0.05 252 / 0.04);
-  --shadow-glow: 0 10px 40px -10px oklch(0.65 0.18 252 / 0.35);
-  --shadow-mint: 0 10px 40px -10px oklch(0.7 0.15 165 / 0.35);
-  --gradient-primary: linear-gradient(135deg, oklch(0.65 0.18 252), oklch(0.7 0.15 220));
-  --gradient-mint: linear-gradient(135deg, oklch(0.72 0.15 165), oklch(0.78 0.13 180));
-  --gradient-hero: linear-gradient(135deg, oklch(0.65 0.18 252) 0%, oklch(0.7 0.16 200) 50%, oklch(0.75 0.14 170) 100%);
-  --gradient-soft: linear-gradient(180deg, oklch(0.985 0.005 240), oklch(0.97 0.01 240));
+
+  /* Typography */
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  /* Type Scale */
+  --text-display: 2.25rem;
+  --text-display--line-height: 1.15;
+  --text-display--letter-spacing: -0.03em;
+
+  --text-h1: 1.75rem;
+  --text-h1--line-height: 1.2;
+  --text-h1--letter-spacing: -0.025em;
+
+  --text-h2: 1.375rem;
+  --text-h2--line-height: 1.25;
+  --text-h2--letter-spacing: -0.02em;
+
+  --text-h3: 1.125rem;
+  --text-h3--line-height: 1.35;
+  --text-h3--letter-spacing: -0.015em;
+
+  --text-h4: 0.9375rem;
+  --text-h4--line-height: 1.4;
+  --text-h4--letter-spacing: -0.01em;
+
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.55;
+
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.4;
+
+  /* Border Radius */
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+  --radius-3xl: 1.5rem;
+  --radius-full: 9999px;
+
+  /* Shadows */
+  --shadow-xs: var(--shadow-xs-val);
+  --shadow-sm: var(--shadow-sm-val);
+  --shadow-md: var(--shadow-md-val);
+  --shadow-lg: var(--shadow-lg-val);
+  --shadow-xl: var(--shadow-xl-val);
+  --shadow-glow: var(--shadow-glow-val);
+
+  /* Spacing Scale */
+  --spacing-page: 1.5rem;
+  --spacing-section: 2rem;
+  --spacing-card: 1.25rem;
+  --spacing-gutter: 1rem;
 }
 
-:root {
-  --radius: 1.25rem;
-  --background: oklch(0.985 0.005 240);
-  --foreground: oklch(0.18 0.03 252);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0.03 252);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0.03 252);
-  --primary: oklch(0.62 0.2 255);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.96 0.01 240);
-  --secondary-foreground: oklch(0.25 0.04 252);
-  --muted: oklch(0.96 0.01 240);
-  --muted-foreground: oklch(0.5 0.02 252);
-  --accent: oklch(0.95 0.03 220);
-  --accent-foreground: oklch(0.25 0.04 252);
-  --mint: oklch(0.72 0.15 165);
-  --mint-foreground: oklch(1 0 0);
-  --beige: oklch(0.97 0.012 80);
-  --destructive: oklch(0.62 0.22 25);
-  --destructive-foreground: oklch(1 0 0);
-  --border: oklch(0.92 0.008 240);
-  --input: oklch(0.93 0.008 240);
-  --ring: oklch(0.62 0.2 255);
+/* ============================================================================
+ * Theme 1: Aurora (Default Light) — Clean white/slate with indigo-violet
+ * ============================================================================ */
+:root,
+[data-theme="aurora"] {
+  --radius: 0.75rem;
+  --background: #f8fafc;
+  --surface: #ffffff;
+  --surface-2: #f1f5f9;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --text-muted: #64748b;
+  --primary: #4f46e5;
+  --primary-foreground: #ffffff;
+  --accent: #7c3aed;
+  --accent-foreground: #ffffff;
+  --success: #10b981;
+  --success-foreground: #ffffff;
+  --warning: #f59e0b;
+  --warning-foreground: #1e1b18;
+  --danger: #ef4444;
+  --danger-foreground: #ffffff;
+  --ring: #4f46e5;
+
+  --shadow-xs-val: 0 1px 2px 0 rgb(15 23 42 / 0.04);
+  --shadow-sm-val: 0 1px 3px 0 rgb(15 23 42 / 0.06), 0 1px 2px -1px rgb(15 23 42 / 0.05);
+  --shadow-md-val: 0 4px 12px -2px rgb(15 23 42 / 0.08), 0 2px 4px -2px rgb(15 23 42 / 0.04);
+  --shadow-lg-val: 0 12px 28px -6px rgb(15 23 42 / 0.12), 0 4px 10px -4px rgb(15 23 42 / 0.05);
+  --shadow-xl-val: 0 20px 44px -10px rgb(15 23 42 / 0.16);
+  --shadow-glow-val: 0 8px 28px -6px rgb(79 70 229 / 0.35);
 }
 
-.dark {
-  --background: oklch(0.16 0.02 252);
-  --foreground: oklch(0.97 0.005 240);
-  --card: oklch(0.21 0.025 252);
-  --card-foreground: oklch(0.97 0.005 240);
-  --popover: oklch(0.21 0.025 252);
-  --popover-foreground: oklch(0.97 0.005 240);
-  --primary: oklch(0.7 0.2 255);
-  --primary-foreground: oklch(0.16 0.02 252);
-  --secondary: oklch(0.26 0.03 252);
-  --secondary-foreground: oklch(0.97 0.005 240);
-  --muted: oklch(0.26 0.03 252);
-  --muted-foreground: oklch(0.7 0.02 240);
-  --accent: oklch(0.3 0.04 252);
-  --accent-foreground: oklch(0.97 0.005 240);
-  --border: oklch(1 0 0 / 8%);
-  --input: oklch(1 0 0 / 12%);
-  --ring: oklch(0.7 0.2 255);
+/* ============================================================================
+ * Theme 2: Midnight (Dark) — Deep navy surfaces with electric blue/cyan
+ * ============================================================================ */
+[data-theme="midnight"],
+.dark[data-theme="midnight"] {
+  --background: #070b14;
+  --surface: #0f172a;
+  --surface-2: #172033;
+  --border: #1e293b;
+  --text: #f8fafc;
+  --text-muted: #94a3b8;
+  --primary: #38bdf8;
+  --primary-foreground: #061325;
+  --accent: #22d3ee;
+  --accent-foreground: #061325;
+  --success: #34d399;
+  --success-foreground: #052e16;
+  --warning: #fbbf24;
+  --warning-foreground: #1e1b18;
+  --danger: #f87171;
+  --danger-foreground: #1f0909;
+  --ring: #38bdf8;
+
+  --shadow-xs-val: 0 1px 2px 0 rgb(0 0 0 / 0.35);
+  --shadow-sm-val: 0 2px 6px 0 rgb(0 0 0 / 0.45);
+  --shadow-md-val: 0 6px 18px -3px rgb(0 0 0 / 0.55);
+  --shadow-lg-val: 0 16px 36px -8px rgb(0 0 0 / 0.65);
+  --shadow-xl-val: 0 24px 48px -12px rgb(0 0 0 / 0.75);
+  --shadow-glow-val: 0 8px 30px -6px rgb(56 189 248 / 0.35);
+}
+
+/* ============================================================================
+ * Theme 3: Sunrise (Warm Light) — Cream background with coral/orange primary
+ * ============================================================================ */
+[data-theme="sunrise"] {
+  --background: #fffaf5;
+  --surface: #ffffff;
+  --surface-2: #fef2e6;
+  --border: #f3dfd0;
+  --text: #1f1610;
+  --text-muted: #786152;
+  --primary: #ea580c;
+  --primary-foreground: #ffffff;
+  --accent: #f43f5e;
+  --accent-foreground: #ffffff;
+  --success: #16a34a;
+  --success-foreground: #ffffff;
+  --warning: #d97706;
+  --warning-foreground: #ffffff;
+  --danger: #dc2626;
+  --danger-foreground: #ffffff;
+  --ring: #ea580c;
+
+  --shadow-xs-val: 0 1px 2px 0 rgb(124 45 18 / 0.05);
+  --shadow-sm-val: 0 2px 6px -1px rgb(124 45 18 / 0.07);
+  --shadow-md-val: 0 6px 16px -3px rgb(124 45 18 / 0.09);
+  --shadow-lg-val: 0 14px 32px -6px rgb(124 45 18 / 0.12);
+  --shadow-xl-val: 0 22px 44px -10px rgb(124 45 18 / 0.15);
+  --shadow-glow-val: 0 8px 28px -6px rgb(234 88 12 / 0.32);
+}
+
+/* ============================================================================
+ * Theme 4: Forest (Focus Mode) — Soft greens, low-contrast and calm
+ * ============================================================================ */
+[data-theme="forest"] {
+  --background: #eef4f0;
+  --surface: #f7fbf8;
+  --surface-2: #e2ece6;
+  --border: #cde0d5;
+  --text: #192a22;
+  --text-muted: #4e675a;
+  --primary: #2d6a4f;
+  --primary-foreground: #ffffff;
+  --accent: #40916c;
+  --accent-foreground: #ffffff;
+  --success: #2d6a4f;
+  --success-foreground: #ffffff;
+  --warning: #b45309;
+  --warning-foreground: #ffffff;
+  --danger: #c2410c;
+  --danger-foreground: #ffffff;
+  --ring: #2d6a4f;
+
+  --shadow-xs-val: 0 1px 2px 0 rgb(25 42 34 / 0.04);
+  --shadow-sm-val: 0 1px 4px 0 rgb(25 42 34 / 0.06);
+  --shadow-md-val: 0 4px 12px -2px rgb(25 42 34 / 0.07);
+  --shadow-lg-val: 0 10px 24px -6px rgb(25 42 34 / 0.09);
+  --shadow-xl-val: 0 18px 36px -10px rgb(25 42 34 / 0.12);
+  --shadow-glow-val: 0 8px 24px -6px rgb(45 106 79 / 0.25);
+}
+
+/* ============================================================================
+ * Theme 5: Contrast (Accessibility) — WCAG AAA High Contrast
+ * ============================================================================ */
+[data-theme="contrast"] {
+  --background: #000000;
+  --surface: #0a0a0a;
+  --surface-2: #171717;
+  --border: #d4d4d8;
+  --text: #ffffff;
+  --text-muted: #e4e4e7;
+  --primary: #fde047;
+  --primary-foreground: #000000;
+  --accent: #38bdf8;
+  --accent-foreground: #000000;
+  --success: #4ade80;
+  --success-foreground: #000000;
+  --warning: #fbbf24;
+  --warning-foreground: #000000;
+  --danger: #fca5a5;
+  --danger-foreground: #000000;
+  --ring: #fde047;
+
+  --shadow-xs-val: 0 0 0 1px #d4d4d8;
+  --shadow-sm-val: 0 0 0 1px #d4d4d8;
+  --shadow-md-val: 0 0 0 2px #d4d4d8;
+  --shadow-lg-val: 0 0 0 2px #ffffff;
+  --shadow-xl-val: 0 0 0 2px #fde047;
+  --shadow-glow-val: 0 0 0 2px #fde047;
+}
+
+/* Smooth theme transition (only active briefly during switch) */
+html.theme-transitioning,
+html.theme-transitioning * {
+  transition-property: background-color, border-color, color, fill, stroke, box-shadow !important;
+  transition-duration: 240ms !important;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.theme-transitioning,
+  html.theme-transitioning * {
+    transition-duration: 0ms !important;
+  }
 }
 
 @layer base {
-  * { border-color: var(--color-border); }
-  html { font-family: var(--font-sans); }
+  * {
+    border-color: var(--color-border);
+  }
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-background);
+    color: var(--color-text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
   body {
     background-color: var(--color-background);
-    color: var(--color-foreground);
+    color: var(--color-text);
     font-feature-settings: "cv11", "ss01";
   }
-  h1, h2, h3, h4, h5 { font-family: var(--font-display); letter-spacing: -0.02em; }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+}
+
+/* Type Scale Utility Classes */
+.type-display {
+  font-family: var(--font-display);
+  font-size: var(--text-display);
+  line-height: var(--text-display--line-height);
+  letter-spacing: var(--text-display--letter-spacing);
+  font-weight: 800;
+}
+.type-h1 {
+  font-family: var(--font-display);
+  font-size: var(--text-h1);
+  line-height: var(--text-h1--line-height);
+  letter-spacing: var(--text-h1--letter-spacing);
+  font-weight: 700;
+}
+.type-h2 {
+  font-family: var(--font-display);
+  font-size: var(--text-h2);
+  line-height: var(--text-h2--line-height);
+  letter-spacing: var(--text-h2--letter-spacing);
+  font-weight: 700;
+}
+.type-h3 {
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  line-height: var(--text-h3--line-height);
+  letter-spacing: var(--text-h3--letter-spacing);
+  font-weight: 600;
+}
+.type-h4 {
+  font-family: var(--font-display);
+  font-size: var(--text-h4);
+  line-height: var(--text-h4--line-height);
+  letter-spacing: var(--text-h4--letter-spacing);
+  font-weight: 600;
+}
+.type-body {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  font-weight: 400;
+}
+.type-caption {
+  font-family: var(--font-sans);
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  font-weight: 500;
 }

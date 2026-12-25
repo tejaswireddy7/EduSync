@@ -1,6 +1,16 @@
-import { StyleProp } from "react-native";
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
 
-// Premium React Native utility to merge stylesheets and conditional style arrays safely
-export function cn(...styles: Array<StyleProp<any> | undefined | null | false>): StyleProp<any> {
-  return styles.filter(Boolean);
+/**
+ * Merges Tailwind CSS class names safely with conflict resolution.
+ */
+export function cn(...inputs: ClassValue[]): string {
+  return twMerge(clsx(inputs));
+}
+
+/**
+ * Legacy helper for merging React Native StyleProp arrays safely.
+ */
+export function cnStyles<T>(...styles: Array<T | undefined | null | false>): T[] {
+  return styles.filter(Boolean) as T[];
 }

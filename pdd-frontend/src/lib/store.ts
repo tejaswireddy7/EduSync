@@ -9,6 +9,14 @@ import { recommendationsApi, surveyApi } from "./api";
 import { applyAccurateCourseDurations } from "./course-catalog";
 import { supabase } from "./supabase";
 import {
+  LEGACY_THEME_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+  THEMES,
+  ThemeId,
+  isValidThemeId,
+  normalizeThemeId,
+} from "./tokens";
+import {
   fetchDBProfile,
   saveDBProfile,
   fetchDBCourses,
@@ -116,7 +124,7 @@ export interface DashboardState {
   isLoadingProfile: boolean;
   lowDataMode: boolean;
   cachedMaterials: Array<{ title: string; url: string; cachedAt: number }>;
-  appTheme: "light" | "dark";
+  appTheme: ThemeId | "light" | "dark";
   isRecoveringPassword: boolean;
   isProfileHydrated: boolean;
 }
@@ -138,7 +146,7 @@ const DEFAULT_STATE: DashboardState = {
   isLoadingProfile: true,
   lowDataMode: false,
   cachedMaterials: [],
-  appTheme: "light",
+  appTheme: "aurora",
   isRecoveringPassword: false,
   isProfileHydrated: false,
 };
@@ -150,21 +158,27 @@ let state: DashboardState = { ...DEFAULT_STATE };
 if (typeof window !== "undefined" && window.localStorage) {
   const lastUserId = window.localStorage.getItem("last_logged_in_user_id");
   const savedToken = window.localStorage.getItem("supabase_session_token");
-  const savedTheme = (window.localStorage.getItem("app-theme") || "light") as "light" | "dark";
-  state.appTheme = savedTheme;
+  const rawSavedTheme =
+    window.localStorage.getItem(THEME_STORAGE_KEY) ||
+    window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
+  const initialTheme: ThemeId = rawSavedTheme
+    ? normalizeThemeId(rawSavedTheme)
+    : window.matchMedia?.("(prefers-color-scheme: dark)").matches
+      ? "midnight"
+      : "aurora";
+  state.appTheme = initialTheme;
 
   // Apply theme immediately
   if (typeof document !== "undefined") {
     const root = document.documentElement;
-    if (savedTheme === "dark") {
+    const def = THEMES[initialTheme];
+    root.setAttribute("data-theme", initialTheme);
+    if (def.isDark) {
       root.classList.add("dark");
-      root.style.setProperty("--primary", "oklch(0.7 0.2 255)");
-      root.style.setProperty("--ring", "oklch(0.7 0.2 255)");
     } else {
       root.classList.remove("dark");
-      root.style.setProperty("--primary", "oklch(0.62 0.2 255)");
-      root.style.setProperty("--ring", "oklch(0.62 0.2 255)");
     }
+    root.style.colorScheme = def.isDark ? "dark" : "light";
   }
 
   if (lastUserId && savedToken) {
@@ -317,10 +331,16 @@ export function useDashboardStore() {
         }
       }
 
+      const hydratedTheme = normalizeThemeId(
+        window.localStorage.getItem(THEME_STORAGE_KEY) ||
+          window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY) ||
+          (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "midnight" : "aurora"),
+      );
+
       updateState({
         lowDataMode: mode === "true",
         cachedMaterials: cached ? JSON.parse(cached) : [],
-        appTheme: (window.localStorage.getItem("app-theme") || "light") as any,
+        appTheme: hydratedTheme,
         enrolledCourses: hydratedEnrolled.length > 0 ? hydratedEnrolled : state.enrolledCourses,
         suggestedCourses: hydratedSuggested.length > 0 ? hydratedSuggested : state.suggestedCourses,
         ...(hydratedRecs ? { recommendations: hydratedRecs } : {}),
@@ -1593,9 +1613,11 @@ export function useDashboardStore() {
       if (typeof window !== "undefined" && window.localStorage) {
         const lastUserId = window.localStorage.getItem("last_logged_in_user_id");
         const savedToken = window.localStorage.getItem("supabase_session_token");
-        const savedTheme = (window.localStorage.getItem("app-theme") || "light") as
-          | "light"
-          | "dark";
+        const savedTheme = normalizeThemeId(
+          window.localStorage.getItem(THEME_STORAGE_KEY) ||
+            window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY) ||
+            "aurora",
+        );
 
         const nextState: Partial<DashboardState> = {
           appTheme: savedTheme,
@@ -1646,22 +1668,23 @@ export function useDashboardStore() {
       }
     },
 
-    setAppTheme: (themeKey: "light" | "dark") => {
-      updateState({ appTheme: themeKey });
+    setAppTheme: (themeKey: ThemeId | "light" | "dark") => {
+      const normalized = normalizeThemeId(themeKey);
+      const def = THEMES[normalized];
+      updateState({ appTheme: normalized });
       if (typeof window !== "undefined" && window.localStorage) {
-        window.localStorage.setItem("app-theme", themeKey);
+        window.localStorage.setItem(THEME_STORAGE_KEY, normalized);
+        window.localStorage.setItem(LEGACY_THEME_STORAGE_KEY, def.isDark ? "dark" : "light");
       }
       if (typeof document !== "undefined") {
         const root = document.documentElement;
-        if (themeKey === "dark") {
+        root.setAttribute("data-theme", normalized);
+        if (def.isDark) {
           root.classList.add("dark");
-          root.style.setProperty("--primary", "oklch(0.7 0.2 255)");
-          root.style.setProperty("--ring", "oklch(0.7 0.2 255)");
         } else {
           root.classList.remove("dark");
-          root.style.setProperty("--primary", "oklch(0.62 0.2 255)");
-          root.style.setProperty("--ring", "oklch(0.62 0.2 255)");
         }
+        root.style.colorScheme = def.isDark ? "dark" : "light";
       }
     },
   };
@@ -1914,26 +1937,14 @@ supabase.auth.onAuthStateChange((event: any, session: any) => {
 export type { SurveyAnswers, UserProfile };
 
 export const themeColors = {
-  light: {
-    primary: "#6366f1",
-    secondary: "#475569",
-    background: "#f8fafc",
-    card: "#ffffff",
-    text: "#0f172a",
-    subtext: "#64748b",
-    border: "#cbd5e1",
-    divider: "#f1f5f9",
-    inputBg: "#f8fafc",
-  },
-  dark: {
-    primary: "#818cf8",
-    secondary: "#94a3b8",
-    background: "#090d16",
-    card: "#151b2c",
-    text: "#f8fafc",
-    subtext: "#94a3b8",
-    border: "#1e293b",
-    divider: "#1e293b",
-    inputBg: "#111827",
-  },
+  light: THEMES.aurora.colors,
+  dark: THEMES.midnight.colors,
+  aurora: THEMES.aurora.colors,
+  midnight: THEMES.midnight.colors,
+  sunrise: THEMES.sunrise.colors,
+  forest: THEMES.forest.colors,
+  contrast: THEMES.contrast.colors,
 };
+
+export type { ThemeId };
+export { isValidThemeId, normalizeThemeId };

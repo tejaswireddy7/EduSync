@@ -66,7 +66,8 @@ import EvaluationScreen from "./src/screens/EvaluationScreen";
 import ResourcesScreen from "./src/screens/ResourcesScreen";
 import CourseLearnScreen from "./src/screens/CourseLearnScreen";
 import ProfileScreen from "./src/screens/ProfileScreen";
-import { useDashboardStore } from "./src/lib/store";
+import { useDashboardStore, normalizeThemeId } from "./src/lib/store";
+import { THEMES } from "./src/lib/tokens";
 
 // Initialize the Query Client
 const queryClient = new QueryClient({
@@ -134,20 +135,22 @@ export default function App() {
     };
   }, [store.user?.id]);
 
-  const isDark = store.appTheme === "dark";
+  const activeThemeId = normalizeThemeId(store.appTheme);
+  const activeThemeDef = THEMES[activeThemeId];
+  const isDark = activeThemeDef.isDark;
   const baseTheme = isDark ? MD3DarkTheme : MD3LightTheme;
 
-  const currentThemeColor = isDark ? "#818cf8" : "#6366f1";
+  const currentThemeColor = activeThemeDef.colors.primary;
 
   const dynamicTheme = {
     ...baseTheme,
     colors: {
       ...baseTheme.colors,
       primary: currentThemeColor,
-      secondary: "#06b6d4",
-      background: isDark ? "#090d16" : "#f8fafc",
-      surface: isDark ? "#151b2c" : "#ffffff",
-      error: "#ef4444",
+      secondary: activeThemeDef.colors.accent,
+      background: activeThemeDef.colors.background,
+      surface: activeThemeDef.colors.surface,
+      error: activeThemeDef.colors.danger,
     },
   };
 
