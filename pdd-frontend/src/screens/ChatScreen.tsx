@@ -22,6 +22,7 @@ import { BootstrapIcon } from "../components/ui/BootstrapIcon";
 import { LinearGradient } from "expo-linear-gradient";
 import { useDashboardStore, themeColors } from "../lib/store";
 import { supabase } from "../lib/supabase";
+import { ChatHubWeb } from "../components/chat/ChatHubWeb";
 import {
   fetchDBAllProfiles,
   fetchDBAllRecommendations,
@@ -103,6 +104,7 @@ export default function ChatScreen() {
   const [menuVisibleId, setMenuVisibleId] = useState<string | null>(null);
   const [selectedPeerProfile, setSelectedPeerProfile] = useState<any>(null);
   const [showAnalyticsModal, setShowAnalyticsModal] = useState(false);
+  const [peerProfilesById, setPeerProfilesById] = useState<Record<string, any>>({});
 
   const fileInputRef = useRef<any>(null);
 
@@ -319,9 +321,12 @@ export default function ChatScreen() {
       ];
 
       // Map profiles to peers
+      const extraMap: Record<string, any> = {};
       const mappedPeers: PeerUser[] = profileList.map((p, index) => {
         const userRec = recs.find((r) => r.userId === p.id || r.user_id === p.id);
         let currentCourse = "Getting Started";
+        let courseTitle: string | null = null;
+        let courseProgress: number | null = null;
         if (userRec && userRec.courses) {
           const courseList =
             typeof userRec.courses === "string" ? JSON.parse(userRec.courses) : userRec.courses;
@@ -329,19 +334,46 @@ export default function ChatScreen() {
             const active =
               courseList.find((c: any) => c.progress > 0 && c.progress < 100) || courseList[0];
             if (active) {
+              courseTitle = active.title;
+              courseProgress = active.progress ?? 0;
               currentCourse = `${active.title} (${active.progress ?? 0}%)`;
             }
           }
         } else {
-          currentCourse =
+          courseTitle =
             p.focus_domain === "Frontend"
-              ? "React State & Styling (12%)"
+              ? "React State & Styling"
               : p.focus_domain === "Backend"
-                ? "Dockerized Server Setup (40%)"
+                ? "Dockerized Server Setup"
                 : p.focus_domain === "Mobile"
-                  ? "App Navigation & Screen Mapping (60%)"
-                  : "PyTorch Data Loading (15%)";
+                  ? "App Navigation & Screen Mapping"
+                  : "PyTorch Data Loading";
+          courseProgress =
+            p.focus_domain === "Frontend"
+              ? 12
+              : p.focus_domain === "Backend"
+                ? 40
+                : p.focus_domain === "Mobile"
+                  ? 60
+                  : 15;
+          currentCourse = `${courseTitle} (${courseProgress}%)`;
         }
+
+        const skillsList = Array.isArray(p.skills)
+          ? p.skills
+          : p.focus_domain
+            ? [p.focus_domain]
+            : [];
+        extraMap[p.id] = {
+          skills: skillsList,
+          streak: typeof p.streak === "number" ? p.streak : null,
+          xp: typeof p.xp === "number" ? p.xp : null,
+          coursesCompleted: typeof p.courses_completed === "number" ? p.courses_completed : null,
+          careerFitScore: typeof p.career_fit_score === "number" ? p.career_fit_score : null,
+          courseTitle,
+          courseProgress,
+          presence: null,
+        };
 
         const name = p.name || p.email?.split("@")[0] || "Peer Student";
         const initials =
@@ -364,6 +396,7 @@ export default function ChatScreen() {
         };
       });
 
+      setPeerProfilesById(extraMap);
       setPeers(mappedPeers);
       setConnections(conns);
 
@@ -634,6 +667,98 @@ export default function ChatScreen() {
   const searchablePeers = peers.filter(
     (p) => p.id !== currentUserId && p.name.toLowerCase().includes(searchQuery.toLowerCase()),
   );
+
+  if ((Platform.OS as string) === "web") {
+    const recCourses = store.recommendations?.courses || [];
+    const userActiveCourse =
+      recCourses.find((c: any) => c.progress > 0 && c.progress < 100) || recCourses[0];
+    const userSkillsList = Array.isArray((store.user as any)?.skills)
+      ? (store.user as any).skills
+      : store.surveyAnswers?.focusDomain
+        ? [store.surveyAnswers.focusDomain]
+        : [];
+
+    return (
+      <ChatHubWeb
+        currentUserId={currentUserId}
+        userName={store.user?.name || "Student"}
+        userTrack={store.surveyAnswers?.focusDomain || null}
+        userLevel={store.surveyAnswers?.proficiency || null}
+        userSkills={userSkillsList}
+        userCurrentCourse={userActiveCourse?.title || null}
+        userCourseProgress={
+          typeof userActiveCourse?.progress === "number" ? userActiveCourse.progress : null
+        }
+        activeTheme={String(store.appTheme || "aurora")}
+        loading={loading}
+        peers={peers}
+        peerProfilesById={peerProfilesById}
+        connections={connections}
+        conversations={conversations}
+        unreadCounts={unreadCounts}
+        activeConv={activeConv}
+        messages={messages}
+        hasMore={hasMore}
+        loadingMore={loadingMore}
+        selectedPeerProfile={selectedPeerProfile}
+        showAnalyticsModal={showAnalyticsModal}
+        onCloseAnalyticsModal={() => setShowAnalyticsModal(false)}
+        onSelectConversation={(conv) => setActiveConv(conv)}
+        onLoadOlderMessages={async () => {
+          if (loadingMore || !hasMore || !activeConv) return;
+          setLoadingMore(true);
+          const nextOffset = msgOffset + 30;
+          const olderMsgs = await fetchDBMessagesPaged(activeConv.id, 30, nextOffset);
+          if (olderMsgs.length > 0) {
+            setMessages((prev) => {
+              const merged = [...olderMsgs];
+              prev.forEach((m) => {
+                if (!merged.find((x) => x.id === m.id)) merged.push(m);
+              });
+              return merged.sort(
+                (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+              );
+            });
+            setMsgOffset(nextOffset);
+            if (olderMsgs.length < 30) setHasMore(false);
+          } else {
+            setHasMore(false);
+          }
+          setLoadingMore(false);
+        }}
+        onSendRawMessage={async (text) => {
+          if (!activeConv) return null;
+          const sentMsg = await sendDBMessage(activeConv.id, currentUserId, text);
+          setMessages((prev) =>
+            prev.some((m) => m.id === sentMsg.id) ? prev : [...prev, sentMsg],
+          );
+          return sentMsg;
+        }}
+        onUploadFile={async (file) => {
+          await handleFileSelected({ target: { files: [file] } });
+        }}
+        onSendConnectionRequest={async (receiverId) => {
+          await handleSendRequest(receiverId);
+        }}
+        onUpdateConnectionRequest={async (connId, status, senderId) => {
+          await handleUpdateRequest(connId, status, senderId);
+        }}
+        onStartChatWithPeer={async (peer) => {
+          const convId = await getOrCreateConversation(currentUserId, peer.id);
+          setActiveConv({ id: convId, peer });
+        }}
+        onDisconnect={async (connId) => {
+          await handleDisconnect(connId);
+        }}
+        onBlock={async (connId, peerId) => {
+          await handleBlock(connId, peerId);
+        }}
+        onViewPeerAnalytics={async (peerId) => {
+          await handleViewAnalytics(peerId);
+        }}
+      />
+    );
+  }
 
   if (loading) {
     return (
