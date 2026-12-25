@@ -10,13 +10,13 @@ import {
   RefreshControl,
 } from "react-native";
 import { Header } from "../components/skillora/Header";
-import { StatCards } from "../components/skillora/StatCards";
+import { StatCards, StatCardsSkeleton } from "../components/skillora/StatCards";
 import { ContinueLearning } from "../components/skillora/ContinueLearning";
 import { CareerPanel } from "../components/skillora/CareerPanel";
 import { SideRail } from "../components/skillora/SideRail";
 import { ResourceHub } from "../components/skillora/ResourceHub";
 import { SurveyModal } from "../components/skillora/SurveyModal";
-import { useDashboardStore, themeColors } from "../lib/store";
+import { useDashboardStore, themeColors, normalizeThemeId } from "../lib/store";
 
 export default function DashboardScreen() {
   const store = useDashboardStore();
@@ -24,8 +24,8 @@ export default function DashboardScreen() {
 
   const focusDomain = store.surveyAnswers?.focusDomain;
   const proficiency = store.surveyAnswers?.proficiency;
-  const appTheme = store.appTheme || "light";
-  const currentColors = themeColors[appTheme as "light" | "dark"] || themeColors.light;
+  const themeId = normalizeThemeId(store.appTheme);
+  const currentColors = themeColors[themeId] || themeColors.aurora;
 
   useEffect(() => {
     if (store.token) {
@@ -58,10 +58,19 @@ export default function DashboardScreen() {
   return (
     <View style={[styles.outerContainer, { backgroundColor: currentColors.background }]}>
       {!hasRecommendations && store.isLoadingRecommendations ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#6366f1" />
-          <Text style={styles.loadingText}>Personalizing your learning path...</Text>
-        </View>
+        Platform.OS === "web" ? (
+          <div className="p-4 md:p-6">
+            <Header />
+            <StatCardsSkeleton />
+          </div>
+        ) : (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={currentColors.primary} />
+            <Text style={[styles.loadingText, { color: currentColors.subtext }]}>
+              Personalizing your learning path...
+            </Text>
+          </View>
+        )
       ) : (
         <ScrollView
           style={[styles.container, { backgroundColor: currentColors.background }]}

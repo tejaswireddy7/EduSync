@@ -1,14 +1,35 @@
 import React, { useState, useEffect } from "react";
 import { createRootRoute, Outlet, Link, useLocation } from "@tanstack/react-router";
+import { motion } from "framer-motion";
+import { Sparkles, Zap } from "lucide-react";
+import {
+  BarChart,
+  BarChartFill,
+  ChatDots,
+  ChatDotsFill,
+  ClipboardCheck,
+  ClipboardCheckFill,
+  Collection,
+  CollectionFill,
+  HouseDoor,
+  HouseDoorFill,
+  Person,
+  PersonFill,
+} from "react-bootstrap-icons";
 import AuthScreen from "../screens/AuthScreen";
 import { useDashboardStore } from "../lib/store";
 import { supabase } from "../lib/supabase";
 import { fetchDBAllIncomingUnreadCount, fetchDBResources } from "../lib/supabase-db";
 import { ThemeProvider } from "../lib/theme";
+import { PreferencesProvider, usePreferences } from "../lib/preferences";
+import { SPRING_TOKENS } from "../lib/motion";
 import { ThemeSwitcher } from "../components/ThemeSwitcher";
 import { CommandPalette, CommandPaletteTrigger } from "../components/CommandPalette";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { Toaster } from "../components/ui/toast";
+import { Button } from "../components/ui/button";
+import { AnimatedNumber, PageTransition, StreakFlame } from "../components/motion";
+import { MotionShowcaseModal } from "../components/motion/MotionShowcaseModal";
 
 export const Route = createRootRoute({
   component: RootLayout,
@@ -16,22 +37,26 @@ export const Route = createRootRoute({
 
 function RootLayout() {
   return (
-    <ThemeProvider>
-      <TooltipProvider delayDuration={200}>
-        <RootShell />
-        <Toaster position="bottom-right" />
-      </TooltipProvider>
-    </ThemeProvider>
+    <PreferencesProvider>
+      <ThemeProvider>
+        <TooltipProvider delayDuration={200}>
+          <RootShell />
+          <Toaster position="bottom-right" />
+        </TooltipProvider>
+      </ThemeProvider>
+    </PreferencesProvider>
   );
 }
 
 function RootShell() {
   const store = useDashboardStore();
+  const { prefersReducedMotion, haptic } = usePreferences();
   const isAuthenticated = store.user !== null;
   const [openAssessmentsCount, setOpenAssessmentsCount] = useState(0);
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
   const [newResourcesCount, setNewResourcesCount] = useState(0);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [motionDemoOpen, setMotionDemoOpen] = useState(false);
   const location = useLocation();
 
   useEffect(() => {
@@ -140,36 +165,64 @@ function RootShell() {
   }, [store.user, location.pathname]);
 
   const navItems = [
-    { to: "/", label: "Dashboard", icon: "house" },
+    {
+      to: "/",
+      label: "Dashboard",
+      Icon: HouseDoor,
+      ActiveIcon: HouseDoorFill,
+    },
     {
       to: "/assessments",
       label: "Assessments",
-      icon: "clipboard-check",
+      Icon: ClipboardCheck,
+      ActiveIcon: ClipboardCheckFill,
       badge: openAssessmentsCount > 0 ? String(openAssessmentsCount) : undefined,
     },
     {
       to: "/chat",
       label: "Messenger",
-      icon: "chat-dots",
+      Icon: ChatDots,
+      ActiveIcon: ChatDotsFill,
       badge: unreadMessagesCount > 0 ? String(unreadMessagesCount) : undefined,
     },
-    { to: "/evaluation", label: "Analytics", icon: "bar-chart" },
+    {
+      to: "/evaluation",
+      label: "Analytics",
+      Icon: BarChart,
+      ActiveIcon: BarChartFill,
+    },
     {
       to: "/resources",
       label: "Resource Hub",
-      icon: "folder",
+      Icon: Collection,
+      ActiveIcon: CollectionFill,
       badge: newResourcesCount > 0 ? String(newResourcesCount) : undefined,
     },
-    { to: "/profile", label: "Profile", icon: "person" },
+    {
+      to: "/profile",
+      label: "Profile",
+      Icon: Person,
+      ActiveIcon: PersonFill,
+    },
   ];
 
   if (!isAuthenticated) {
     return (
       <div className="relative min-h-screen w-screen bg-background text-text">
-        <div className="fixed right-4 top-4 z-50">
+        <div className="fixed right-4 top-4 z-50 flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setMotionDemoOpen(true)}
+            className="rounded-xl gap-1.5"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-primary" />
+            <span className="hidden sm:inline text-xs font-semibold">Motion Lab</span>
+          </Button>
           <ThemeSwitcher />
         </div>
         <AuthScreen onSuccess={() => {}} />
+        <MotionShowcaseModal open={motionDemoOpen} onOpenChange={setMotionDemoOpen} />
       </div>
     );
   }
@@ -197,30 +250,48 @@ function RootShell() {
         </div>
 
         <nav className="flex-1 space-y-1 px-3 py-5 overflow-y-auto" aria-label="Primary">
-          {navItems.map((item) => (
-            <Link
-              key={item.to}
-              to={item.to}
-              activeOptions={{ exact: item.to === "/" }}
-              activeProps={{
-                className:
-                  "bg-primary/10 text-primary font-semibold border-l-4 border-primary shadow-xs",
-              }}
-              inactiveProps={{
-                className:
-                  "text-text-muted hover:bg-surface-2 hover:text-text border-l-4 border-transparent",
-              }}
-              className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition-all duration-150 cursor-pointer"
-            >
-              <i className={`bi bi-${item.icon} text-lg shrink-0`} />
-              <span className="flex-1 truncate">{item.label}</span>
-              {item.badge && (
-                <span className="bg-primary/15 text-primary text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0">
-                  {item.badge}
-                </span>
-              )}
-            </Link>
-          ))}
+          {navItems.map((item) => {
+            const isActive =
+              item.to === "/"
+                ? location.pathname === "/"
+                : location.pathname.startsWith(item.to);
+            const NavIcon = isActive ? item.ActiveIcon : item.Icon;
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                activeOptions={{ exact: item.to === "/" }}
+                onClick={() => haptic("tap")}
+                className={`relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${
+                  isActive
+                    ? "text-primary font-semibold"
+                    : "text-text-muted hover:bg-surface-2/70 hover:text-text"
+                }`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="sidebar-active-pill"
+                    transition={prefersReducedMotion ? { duration: 0.12 } : SPRING_TOKENS.snappy}
+                    className="absolute inset-0 rounded-xl bg-primary/12"
+                  />
+                )}
+                {isActive && (
+                  <motion.span
+                    layoutId="sidebar-active-bar"
+                    transition={prefersReducedMotion ? { duration: 0.12 } : SPRING_TOKENS.snappy}
+                    className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-primary"
+                  />
+                )}
+                <NavIcon className="relative z-10 h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                <span className="relative z-10 flex-1 truncate">{item.label}</span>
+                {item.badge && (
+                  <span className="relative z-10 bg-primary/15 text-primary text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0">
+                    {item.badge}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
         </nav>
 
         <div className="p-4 border-t border-border bg-surface-2/40">
@@ -246,7 +317,7 @@ function RootShell() {
 
       {/* Main Viewport */}
       <div className="flex flex-1 flex-col overflow-hidden relative">
-        {/* Top Utility Bar (Phase 1 Theme Switcher + Command Palette; expanded in Phase 2) */}
+        {/* Top Utility Bar */}
         <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-surface/90 px-4 md:px-6 backdrop-blur-md z-30">
           <div className="flex items-center gap-2.5 md:hidden">
             <img
@@ -265,12 +336,33 @@ function RootShell() {
             <div className="md:hidden">
               <CommandPaletteTrigger onClick={() => setCommandOpen(true)} />
             </div>
+
+            <div className="hidden lg:flex items-center gap-1.5 rounded-full border border-border bg-surface-2/70 px-3 py-1 text-xs font-semibold text-text">
+              <Zap className="h-3.5 w-3.5 text-primary" />
+              <AnimatedNumber value={store.user?.xp ?? 0} suffix=" XP" />
+            </div>
+
+            <StreakFlame streak={store.user?.streak ?? 0} compact />
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setMotionDemoOpen(true)}
+              className="rounded-xl gap-1.5 h-9"
+              title="Open Phase A Motion Preview"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-primary" />
+              <span className="hidden sm:inline text-xs font-semibold">Motion Lab</span>
+            </Button>
+
             <ThemeSwitcher />
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto pb-20 md:pb-0">
-          <Outlet />
+        <main className="flex-1 overflow-y-auto overflow-x-hidden pb-20 md:pb-0">
+          <PageTransition routeKey={location.pathname}>
+            <Outlet />
+          </PageTransition>
         </main>
 
         {/* Mobile Bottom Navigation */}
@@ -278,36 +370,48 @@ function RootShell() {
           aria-label="Mobile navigation"
           className="md:hidden fixed bottom-0 left-0 right-0 h-16 border-t border-border bg-surface/95 text-text flex items-center justify-around px-2 z-40 shadow-lg backdrop-blur-md"
         >
-          {navItems.map((item) => (
-            <Link
-              key={item.to}
-              to={item.to}
-              activeOptions={{ exact: item.to === "/" }}
-              activeProps={{
-                className: "text-primary font-bold",
-              }}
-              inactiveProps={{
-                className: "text-text-muted hover:text-text",
-              }}
-              className="flex flex-col items-center justify-center flex-1 py-1 transition-all duration-150 text-center cursor-pointer relative"
-            >
-              <div className="relative flex items-center justify-center p-1 rounded-lg">
-                <i className={`bi bi-${item.icon} text-xl`} />
-                {item.badge && (
-                  <span className="absolute -top-1.5 -right-1.5 bg-primary text-primary-foreground text-[9px] font-bold h-4 min-w-4 px-1 rounded-full flex items-center justify-center border border-surface">
-                    {item.badge}
-                  </span>
+          {navItems.map((item) => {
+            const isActive =
+              item.to === "/"
+                ? location.pathname === "/"
+                : location.pathname.startsWith(item.to);
+            const NavIcon = isActive ? item.ActiveIcon : item.Icon;
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                activeOptions={{ exact: item.to === "/" }}
+                onClick={() => haptic("tap")}
+                className={`relative flex flex-col items-center justify-center flex-1 py-1.5 rounded-xl transition-colors duration-150 text-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  isActive ? "text-primary font-bold" : "text-text-muted hover:text-text"
+                }`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="mobile-nav-active-pill"
+                    transition={prefersReducedMotion ? { duration: 0.12 } : SPRING_TOKENS.snappy}
+                    className="absolute inset-x-1.5 inset-y-1 rounded-xl bg-primary/12"
+                  />
                 )}
-              </div>
-              <span className="text-[10px] font-medium tracking-tight mt-0.5">
-                {item.label === "Resource Hub" ? "Resources" : item.label}
-              </span>
-            </Link>
-          ))}
+                <div className="relative z-10 flex items-center justify-center p-0.5 rounded-lg">
+                  <NavIcon className="h-[19px] w-[19px]" aria-hidden="true" />
+                  {item.badge && (
+                    <span className="absolute -top-1.5 -right-2 bg-primary text-primary-foreground text-[9px] font-bold h-4 min-w-4 px-1 rounded-full flex items-center justify-center border border-surface">
+                      {item.badge}
+                    </span>
+                  )}
+                </div>
+                <span className="relative z-10 text-[10px] font-medium tracking-tight mt-0.5">
+                  {item.label === "Resource Hub" ? "Resources" : item.label}
+                </span>
+              </Link>
+            );
+          })}
         </nav>
       </div>
 
       <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
+      <MotionShowcaseModal open={motionDemoOpen} onOpenChange={setMotionDemoOpen} />
     </div>
   );
 }

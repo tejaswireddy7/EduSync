@@ -1,8 +1,11 @@
 import * as React from "react";
 import * as ProgressPrimitive from "@radix-ui/react-progress";
 import { cva, type VariantProps } from "class-variance-authority";
+import { motion } from "framer-motion";
 
 import { cn } from "@/lib/utils";
+import { SPRING_TOKENS } from "@/lib/motion";
+import { AnimatedNumber } from "@/components/motion/AnimatedNumber";
 
 const progressRootVariants = cva(
   "relative w-full overflow-hidden rounded-full bg-surface-2 border border-border/60",
@@ -20,7 +23,7 @@ const progressRootVariants = cva(
   },
 );
 
-const progressIndicatorVariants = cva("h-full w-full flex-1 transition-all duration-300 ease-out rounded-full", {
+const progressIndicatorVariants = cva("h-full w-full origin-left rounded-full", {
   variants: {
     variant: {
       default: "bg-primary",
@@ -50,10 +53,14 @@ const Progress = React.forwardRef<React.ElementRef<typeof ProgressPrimitive.Root
         className={cn(progressRootVariants({ size }), className)}
         {...props}
       >
-        <ProgressPrimitive.Indicator
-          className={cn(progressIndicatorVariants({ variant }))}
-          style={{ transform: `translateX(-${100 - clamped}%)` }}
-        />
+        <ProgressPrimitive.Indicator asChild>
+          <motion.div
+            className={cn(progressIndicatorVariants({ variant }))}
+            initial={false}
+            animate={{ scaleX: clamped / 100 }}
+            transition={SPRING_TOKENS.smooth}
+          />
+        </ProgressPrimitive.Indicator>
       </ProgressPrimitive.Root>
     );
   },
@@ -66,6 +73,7 @@ export interface ProgressRingProps {
   strokeWidth?: number;
   className?: string;
   label?: string;
+  showValue?: boolean;
 }
 
 function ProgressRing({
@@ -74,6 +82,7 @@ function ProgressRing({
   strokeWidth = 6,
   className,
   label,
+  showValue = true,
 }: ProgressRingProps) {
   const clamped = Math.max(0, Math.min(100, value));
   const radius = (size - strokeWidth) / 2;
@@ -99,7 +108,7 @@ function ProgressRing({
           stroke="var(--color-surface-2)"
           strokeWidth={strokeWidth}
         />
-        <circle
+        <motion.circle
           cx={size / 2}
           cy={size / 2}
           r={radius}
@@ -108,11 +117,16 @@ function ProgressRing({
           strokeWidth={strokeWidth}
           strokeLinecap="round"
           strokeDasharray={circumference}
-          strokeDashoffset={offset}
-          className="transition-[stroke-dashoffset] duration-500 ease-out"
+          initial={false}
+          animate={{ strokeDashoffset: offset }}
+          transition={SPRING_TOKENS.smooth}
         />
       </svg>
-      <span className="absolute text-xs font-bold text-text tabular-nums">{Math.round(clamped)}%</span>
+      {showValue && (
+        <span className="absolute text-xs font-bold text-text tabular-nums">
+          <AnimatedNumber value={Math.round(clamped)} suffix="%" />
+        </span>
+      )}
     </div>
   );
 }

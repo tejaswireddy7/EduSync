@@ -1,18 +1,25 @@
 import React from "react";
-import { View, Text, StyleSheet, TouchableOpacity, Alert, Platform, Image } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, Alert, Platform } from "react-native";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { useDashboardStore, themeColors } from "../../lib/store";
-
+import { useDashboardStore, themeColors, normalizeThemeId } from "../../lib/store";
+import { THEMES } from "../../lib/tokens";
+import { StatCardsWeb, StatCardsSkeleton } from "./StatCardsWeb";
 import { BootstrapIcon } from "../ui/BootstrapIcon";
 
+export { StatCardsSkeleton };
+
 export function StatCards() {
+  if (Platform.OS === "web") {
+    return <StatCardsWeb />;
+  }
+
   const store = useDashboardStore();
   const targetHours = store.recommendations?.weeklyHoursTarget || 5;
   const userProficiency = store.surveyAnswers?.proficiency || "Beginner";
-  const appTheme = store.appTheme || "light";
-  const currentColors = themeColors[appTheme as "light" | "dark"] || themeColors.light;
-  const isDark = appTheme === "dark";
+  const themeId = normalizeThemeId(store.appTheme);
+  const currentColors = themeColors[themeId] || themeColors.aurora;
+  const isDark = THEMES[themeId].isDark;
 
   const enrolled = store.enrolledCourses || [];
   const coursesCompleted = String(enrolled.filter((c) => c.progress === 100).length);
@@ -26,38 +33,30 @@ export function StatCards() {
       delta: "+2 hrs",
       up: true,
       tint: "primary",
-      bgImage:
-        "https://images.unsplash.com/photo-1506784983877-45594efa4cbe?w=150&auto=format&fit=crop",
     },
     {
       bootstrapIcon: "journal-check",
       label: "Courses Completed",
       value: coursesCompleted,
-      delta: coursesCompleted !== "0" ? "+1" : "0",
+      delta: coursesCompleted !== "0" ? "+1" : "",
       up: true,
       tint: "mint",
-      bgImage:
-        "https://images.unsplash.com/photo-1497633762265-9d179a990aa6?w=150&auto=format&fit=crop",
     },
     {
-      bootstrapIcon: "bullseye",
+      bootstrapIcon: "bar-chart-steps",
       label: "Level Target",
       value: userProficiency,
-      delta: "Active",
+      delta: "",
       up: true,
       tint: "primary",
-      bgImage:
-        "https://images.unsplash.com/photo-1518133680487-4179324e58a7?w=150&auto=format&fit=crop",
     },
     {
-      bootstrapIcon: "speedometer2",
+      bootstrapIcon: "briefcase-fill",
       label: "Career Fit Score",
       value: fitScore,
-      delta: fitScore !== "0%" ? "+3%" : "0%",
+      delta: fitScore !== "0%" ? "+3%" : "",
       up: true,
       tint: "mint",
-      bgImage:
-        "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=150&auto=format&fit=crop",
     },
   ];
 
@@ -112,43 +111,41 @@ export function StatCards() {
 
       {/* 2. Compact 2x2 Metric Cards Grid */}
       <View style={styles.grid}>
-        {stats.map((s, i) => {
+        {stats.map((s) => {
           const isPrimary = s.tint === "primary";
           return (
-            <View key={s.label} style={[styles.card, { borderColor: currentColors.border }]}>
-              <Image
-                source={{ uri: s.bgImage }}
-                style={StyleSheet.absoluteFill}
-                resizeMode="cover"
-              />
-              <View
-                style={[
-                  StyleSheet.absoluteFill,
-                  {
-                    backgroundColor: isDark
-                      ? "rgba(21, 27, 44, 0.92)"
-                      : "rgba(255, 255, 255, 0.88)",
-                  },
-                ]}
-              />
+            <View
+              key={s.label}
+              style={[
+                styles.card,
+                { backgroundColor: currentColors.card, borderColor: currentColors.border },
+              ]}
+            >
               <View style={styles.header}>
                 <View style={[styles.iconContainer, isPrimary ? styles.bgPrimary : styles.bgMint]}>
                   <BootstrapIcon
                     name={s.bootstrapIcon}
                     size={15}
-                    color={isPrimary ? "#6366f1" : "#0d9488"}
+                    color={isPrimary ? currentColors.primary : currentColors.success}
                   />
                 </View>
-                <View style={styles.deltaContainer}>
-                  <Feather
-                    name={s.up ? "trending-up" : "trending-down"}
-                    size={10}
-                    color={s.up ? "#0d9488" : "#64748b"}
-                  />
-                  <Text style={[styles.deltaText, s.up ? styles.textMint : styles.textGray]}>
-                    {s.delta}
-                  </Text>
-                </View>
+                {!!s.delta && (
+                  <View style={styles.deltaContainer}>
+                    <Feather
+                      name={s.up ? "trending-up" : "trending-down"}
+                      size={10}
+                      color={s.up ? currentColors.success : currentColors.subtext}
+                    />
+                    <Text
+                      style={[
+                        styles.deltaText,
+                        { color: s.up ? currentColors.success : currentColors.subtext },
+                      ]}
+                    >
+                      {s.delta}
+                    </Text>
+                  </View>
+                )}
               </View>
               <View style={styles.textContainer}>
                 <Text style={[styles.value, { color: currentColors.text }]}>{s.value}</Text>

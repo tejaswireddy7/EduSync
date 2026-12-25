@@ -1,17 +1,20 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
+import { motion, useMotionValue, useSpring } from "framer-motion";
 
 import { cn } from "@/lib/utils";
+import { SPRING_TOKENS } from "@/lib/motion";
+import { usePreferences } from "@/lib/preferences";
 
 const cardVariants = cva(
-  "rounded-xl border border-border text-text transition-all duration-150",
+  "rounded-xl border border-border text-text transition-shadow duration-150",
   {
     variants: {
       variant: {
         default: "bg-surface shadow-sm",
         elevated: "bg-surface shadow-md",
         interactive:
-          "bg-surface shadow-sm hover:shadow-md hover:border-primary/40 hover:-translate-y-0.5 cursor-pointer",
+          "bg-surface shadow-sm hover:shadow-md hover:border-primary/40 cursor-pointer",
         surface2: "bg-surface-2 shadow-none",
         outline: "bg-transparent shadow-none",
       },
@@ -31,12 +34,91 @@ const cardVariants = cva(
 
 export interface CardProps
   extends React.HTMLAttributes<HTMLDivElement>,
-    VariantProps<typeof cardVariants> {}
+    VariantProps<typeof cardVariants> {
+  tilt?: boolean;
+}
 
 const Card = React.forwardRef<HTMLDivElement, CardProps>(
-  ({ className, variant, padding, ...props }, ref) => (
-    <div ref={ref} className={cn(cardVariants({ variant, padding, className }))} {...props} />
-  ),
+  (
+    {
+      className,
+      variant,
+      padding,
+      tilt = false,
+      onPointerMove,
+      onPointerLeave,
+      style,
+      ...props
+    },
+    ref,
+  ) => {
+    let prefersReduced = false;
+    try {
+      prefersReduced = usePreferences().prefersReducedMotion;
+    } catch {
+      prefersReduced = false;
+    }
+
+    const rotateX = useMotionValue(0);
+    const rotateY = useMotionValue(0);
+    const smoothRotateX = useSpring(rotateX, SPRING_TOKENS.snappy);
+    const smoothRotateY = useSpring(rotateY, SPRING_TOKENS.snappy);
+
+    const isInteractive = variant === "interactive";
+
+    const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+      if (tilt && !prefersReduced && e.pointerType === "mouse") {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const px = (e.clientX - rect.left) / rect.width - 0.5;
+        const py = (e.clientY - rect.top) / rect.height - 0.5;
+        rotateX.set(-py * 5);
+        rotateY.set(px * 5);
+      }
+      onPointerMove?.(e);
+    };
+
+    const handlePointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+      if (tilt) {
+        rotateX.set(0);
+        rotateY.set(0);
+      }
+      onPointerLeave?.(e);
+    };
+
+    if (!isInteractive && !tilt) {
+      return (
+        <div
+          ref={ref}
+          style={style}
+          className={cn(cardVariants({ variant, padding, className }))}
+          {...props}
+        />
+      );
+    }
+
+    return (
+      <motion.div
+        ref={ref}
+        style={{
+          ...(tilt && !prefersReduced
+            ? {
+                rotateX: smoothRotateX,
+                rotateY: smoothRotateY,
+                transformPerspective: 900,
+              }
+            : {}),
+          ...style,
+        }}
+        whileHover={isInteractive && !prefersReduced ? { y: -3 } : undefined}
+        whileTap={isInteractive && !prefersReduced ? { scale: 0.99 } : undefined}
+        transition={SPRING_TOKENS.snappy}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={handlePointerLeave}
+        className={cn(cardVariants({ variant, padding, className }))}
+        {...(props as any)}
+      />
+    );
+  },
 );
 Card.displayName = "Card";
 
@@ -51,7 +133,10 @@ const CardTitle = React.forwardRef<HTMLHeadingElement, React.HTMLAttributes<HTML
   ({ className, ...props }, ref) => (
     <h3
       ref={ref}
-      className={cn("font-display text-base font-semibold leading-snug tracking-tight text-text", className)}
+      className={cn(
+        "font-display text-base font-semibold leading-snug tracking-tight text-text",
+        className,
+      )}
       {...props}
     />
   ),
