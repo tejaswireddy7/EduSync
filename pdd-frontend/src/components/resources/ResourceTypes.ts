@@ -70,17 +70,48 @@ export const KIND_META: Record<
 export function inferResourceKind(r: CuratedResource): ResourceKind {
   const titleLower = r.title.toLowerCase();
   const urlLower = (r.url || "").toLowerCase();
-  if (r.type === "PDF" || titleLower.includes("manual") || titleLower.includes("handbook")) {
-    return r.type === "PDF" ? "PDF" : "Book";
+  if (titleLower.includes("handbook") || titleLower.includes("manual")) {
+    return "Book";
+  }
+  if (r.type === "PDF") {
+    return "PDF";
   }
   if (urlLower.includes("github.com") || titleLower.includes("repo")) return "Repo";
   if (titleLower.includes("roadmap") || titleLower.includes("architecture")) return "Roadmap";
-  if (titleLower.includes("playground") || titleLower.includes("interactive") || r.type === "Project") {
+  if (
+    titleLower.includes("playground") ||
+    titleLower.includes("interactive") ||
+    titleLower.includes("froggy") ||
+    r.type === "Project"
+  ) {
     return "Interactive";
   }
   if (r.type === "Slides" || (r.video_url && !r.url)) return "Course";
   if (r.type === "Notes") return "Docs";
   return "Docs";
+}
+
+export function isValidPublishedResource(r: { title?: string; description?: string; url?: string; fileContent?: string }): boolean {
+  const title = (r.title || "").trim();
+  if (title.length < 4) return false;
+  if (title.toUpperCase() === "ABD" || title.toUpperCase() === "TEST") return false;
+  return true;
+}
+
+export function getDisplaySource(r: CuratedResource, domainHost?: string): string {
+  const author = (r.author || "").trim();
+  const blocked = [
+    "react core team",
+    "web standards collective",
+    "microsoft typescript team",
+    "edusync ai coach",
+    "edusync ai curator",
+  ];
+  if (author && !blocked.includes(author.toLowerCase())) {
+    return author;
+  }
+  if (domainHost) return domainHost;
+  return r.is_ai_curated ? "Curated web resource" : "Community upload";
 }
 
 export function inferEstimatedMinutes(r: CuratedResource): number {

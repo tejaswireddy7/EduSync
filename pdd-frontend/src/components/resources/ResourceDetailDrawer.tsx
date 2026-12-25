@@ -34,6 +34,7 @@ import {
   EnrichedResource,
   KIND_META,
   ResourceProgressState,
+  getDisplaySource,
   getFaviconUrl,
 } from "./ResourceTypes";
 
@@ -147,7 +148,7 @@ export function ResourceDetailDrawer({
                 <img src={favicon} alt="" className="h-4 w-4 rounded-xs" />
               )}
               <span className="font-semibold text-text">
-                {resource.author || resource.domainHost || "EduSync"}
+                {getDisplaySource(resource, resource.domainHost)}
               </span>
               {isLinkVerified && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-success/30 bg-success/12 px-2 py-0.5 text-[10px] font-bold text-success">

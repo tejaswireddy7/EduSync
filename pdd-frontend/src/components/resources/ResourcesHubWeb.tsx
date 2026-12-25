@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -778,35 +779,51 @@ export function ResourcesHubWeb({
   const toggleInArray = <T,>(arr: T[], val: T): T[] =>
     arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val];
 
+  const visibleKinds = useMemo(
+    () => ALL_KINDS.filter((k) => (filterCounts.byKind[k] || 0) > 0),
+    [filterCounts.byKind],
+  );
+  const visibleTopics = useMemo(
+    () => ALL_TOPICS.filter((t) => (filterCounts.byTopic[t] || 0) > 0),
+    [filterCounts.byTopic],
+  );
+  const visibleLevels = useMemo(
+    () => ALL_LEVELS.filter((l) => (filterCounts.byLevel[l] || 0) > 0),
+    [filterCounts.byLevel],
+  );
+
   const filterSidebarContent = (
     <div className="space-y-1">
-      <Accordion type="multiple" defaultValue={["type", "topic", "level"]}>
+      <Accordion type="multiple" defaultValue={["type", "topic"]}>
         <AccordionItem value="type">
-          <AccordionTrigger>Type</AccordionTrigger>
+          <AccordionTrigger className="text-sm font-semibold">Type</AccordionTrigger>
           <AccordionContent>
-            <div className="space-y-1.5">
-              {ALL_KINDS.map((kind) => {
+            <div className="space-y-2">
+              {visibleKinds.map((kind) => {
                 const checked = selectedKinds.includes(kind);
                 return (
-                  <button
+                  <label
                     key={kind}
-                    type="button"
-                    onClick={() => setSelectedKinds((p) => toggleInArray(p, kind))}
-                    className={cn(
-                      "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-                      checked
-                        ? "bg-primary/12 text-primary font-semibold"
-                        : "text-text-muted hover:bg-surface-2 hover:text-text",
-                    )}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-xs font-medium text-text hover:bg-surface-2/70 cursor-pointer"
                   >
-                    <span className="inline-flex items-center gap-2">
-                      <ResourceTypeIcon kind={kind} className="h-3.5 w-3.5" />
-                      {kind}
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={() =>
+                          setSelectedKinds((p) => toggleInArray(p, kind))
+                        }
+                        aria-label={`Filter by ${kind}`}
+                      />
+                      <ResourceTypeIcon
+                        kind={kind}
+                        className="h-3.5 w-3.5 shrink-0 text-text-muted"
+                      />
+                      <span className="truncate">{kind}</span>
                     </span>
-                    <span className="tabular-nums text-[11px]">
-                      {filterCounts.byKind[kind] || 0}
+                    <span className="tabular-nums text-[11px] text-text-muted">
+                      {filterCounts.byKind[kind]}
                     </span>
-                  </button>
+                  </label>
                 );
               })}
             </div>
@@ -814,28 +831,30 @@ export function ResourcesHubWeb({
         </AccordionItem>
 
         <AccordionItem value="topic">
-          <AccordionTrigger>Topic</AccordionTrigger>
+          <AccordionTrigger className="text-sm font-semibold">Topic</AccordionTrigger>
           <AccordionContent>
-            <div className="space-y-1.5">
-              {ALL_TOPICS.map((topic) => {
+            <div className="space-y-2">
+              {visibleTopics.map((topic) => {
                 const checked = selectedTopics.includes(topic);
                 return (
-                  <button
+                  <label
                     key={topic}
-                    type="button"
-                    onClick={() => setSelectedTopics((p) => toggleInArray(p, topic))}
-                    className={cn(
-                      "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-                      checked
-                        ? "bg-primary/12 text-primary font-semibold"
-                        : "text-text-muted hover:bg-surface-2 hover:text-text",
-                    )}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-xs font-medium text-text hover:bg-surface-2/70 cursor-pointer"
                   >
-                    <span>{topic}</span>
-                    <span className="tabular-nums text-[11px]">
-                      {filterCounts.byTopic[topic] || 0}
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={() =>
+                          setSelectedTopics((p) => toggleInArray(p, topic))
+                        }
+                        aria-label={`Filter by ${topic}`}
+                      />
+                      <span className="truncate">{topic}</span>
                     </span>
-                  </button>
+                    <span className="tabular-nums text-[11px] text-text-muted">
+                      {filterCounts.byTopic[topic]}
+                    </span>
+                  </label>
                 );
               })}
             </div>
@@ -843,28 +862,30 @@ export function ResourcesHubWeb({
         </AccordionItem>
 
         <AccordionItem value="level">
-          <AccordionTrigger>Level</AccordionTrigger>
+          <AccordionTrigger className="text-sm font-semibold">Level</AccordionTrigger>
           <AccordionContent>
-            <div className="space-y-1.5">
-              {ALL_LEVELS.map((lvl) => {
+            <div className="space-y-2">
+              {visibleLevels.map((lvl) => {
                 const checked = selectedLevels.includes(lvl);
                 return (
-                  <button
+                  <label
                     key={lvl}
-                    type="button"
-                    onClick={() => setSelectedLevels((p) => toggleInArray(p, lvl))}
-                    className={cn(
-                      "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-                      checked
-                        ? "bg-primary/12 text-primary font-semibold"
-                        : "text-text-muted hover:bg-surface-2 hover:text-text",
-                    )}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-xs font-medium text-text hover:bg-surface-2/70 cursor-pointer"
                   >
-                    <span>{lvl}</span>
-                    <span className="tabular-nums text-[11px]">
-                      {filterCounts.byLevel[lvl] || 0}
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={() =>
+                          setSelectedLevels((p) => toggleInArray(p, lvl))
+                        }
+                        aria-label={`Filter by ${lvl}`}
+                      />
+                      <span className="truncate">{lvl}</span>
                     </span>
-                  </button>
+                    <span className="tabular-nums text-[11px] text-text-muted">
+                      {filterCounts.byLevel[lvl]}
+                    </span>
+                  </label>
                 );
               })}
             </div>
@@ -872,52 +893,50 @@ export function ResourcesHubWeb({
         </AccordionItem>
 
         <AccordionItem value="time">
-          <AccordionTrigger>Estimated Time</AccordionTrigger>
+          <AccordionTrigger className="text-sm font-semibold">Time</AccordionTrigger>
           <AccordionContent>
-            <div className="space-y-1">
+            <div className="space-y-2">
               {TIME_FILTERS.map((tf) => (
-                <button
+                <label
                   key={tf.id}
-                  type="button"
-                  onClick={() => setTimeFilter(tf.id)}
-                  className={cn(
-                    "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-                    timeFilter === tf.id
-                      ? "bg-primary/12 text-primary font-semibold"
-                      : "text-text-muted hover:bg-surface-2 hover:text-text",
-                  )}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-xs font-medium text-text hover:bg-surface-2/70 cursor-pointer"
                 >
+                  <Checkbox
+                    checked={timeFilter === tf.id}
+                    onCheckedChange={() =>
+                      setTimeFilter(timeFilter === tf.id ? "all" : tf.id)
+                    }
+                    aria-label={tf.label}
+                  />
                   <span>{tf.label}</span>
-                </button>
+                </label>
               ))}
             </div>
           </AccordionContent>
         </AccordionItem>
 
         <AccordionItem value="source">
-          <AccordionTrigger>Source &amp; Access</AccordionTrigger>
+          <AccordionTrigger className="text-sm font-semibold">Source</AccordionTrigger>
           <AccordionContent className="space-y-3">
-            <div className="space-y-1">
+            <div className="space-y-2">
               {(
                 [
                   { id: "all", label: "All sources" },
-                  { id: "curated", label: "AI Curated" },
-                  { id: "community", label: "Community Uploads" },
+                  { id: "curated", label: "Curated web" },
+                  { id: "community", label: "Community uploads" },
                 ] as const
               ).map((src) => (
-                <button
+                <label
                   key={src.id}
-                  type="button"
-                  onClick={() => setSourceFilter(src.id)}
-                  className={cn(
-                    "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-                    sourceFilter === src.id
-                      ? "bg-primary/12 text-primary font-semibold"
-                      : "text-text-muted hover:bg-surface-2 hover:text-text",
-                  )}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-xs font-medium text-text hover:bg-surface-2/70 cursor-pointer"
                 >
+                  <Checkbox
+                    checked={sourceFilter === src.id}
+                    onCheckedChange={() => setSourceFilter(src.id)}
+                    aria-label={src.label}
+                  />
                   <span>{src.label}</span>
-                </button>
+                </label>
               ))}
             </div>
 
@@ -1064,19 +1083,16 @@ export function ResourcesHubWeb({
               type="button"
               variant="secondary"
               onClick={() => {
-                if (window.innerWidth < 1024) setMobileFilterOpen(true);
+                if (window.innerWidth < 1280) setMobileFilterOpen(true);
                 else setDesktopFiltersVisible((v) => !v);
               }}
-              className="h-10 rounded-xl gap-1.5 px-3"
+              className="h-10 rounded-xl gap-1.5 px-3 shrink-0"
               aria-label="Toggle filters"
             >
               <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Filters</span>
-              {activeFilterChips.length > 0 && (
-                <span className="rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">
-                  {activeFilterChips.length}
-                </span>
-              )}
+              <span className="hidden sm:inline">
+                Filters{activeFilterChips.length > 0 ? ` (${activeFilterChips.length})` : ""}
+              </span>
             </Button>
           </div>
 
@@ -1542,11 +1558,11 @@ export function ResourcesHubWeb({
         </div>
 
         <div {...(bindTabSwipe() as any)} className="flex items-start gap-6 touch-pan-y">
-          {/* Desktop Sticky Filter Sidebar */}
+          {/* Desktop Sticky Filter Sidebar (264px fixed, hidden below 1280px) */}
           {desktopFiltersVisible && (
             <aside
               aria-label="Resource filters"
-              className="hidden lg:block w-64 shrink-0 sticky top-4 rounded-2xl border border-border bg-surface p-4 shadow-xs"
+              className="hidden xl:block w-[264px] shrink-0 sticky top-4 max-h-[calc(100vh-5.5rem)] overflow-y-auto rounded-2xl border border-border bg-surface p-4 shadow-xs"
             >
               <div className="mb-2 flex items-center justify-between">
                 <h2 className="font-display text-sm font-bold text-text">Filters</h2>
@@ -1569,6 +1585,18 @@ export function ResourcesHubWeb({
             {/* Results Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 shadow-xs">
               <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setMobileFilterOpen(true)}
+                  className="xl:hidden h-9 rounded-xl gap-1.5"
+                >
+                  <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    Filters{activeFilterChips.length > 0 ? ` (${activeFilterChips.length})` : ""}
+                  </span>
+                </Button>
                 <p
                   aria-live="polite"
                   className="text-sm font-semibold text-text tabular-nums"
@@ -1656,14 +1684,18 @@ export function ResourcesHubWeb({
             {loading ? (
               <div
                 className={cn(
-                  "grid gap-4",
-                  viewMode === "grid" && "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3",
+                  "grid gap-5 items-stretch",
+                  viewMode === "grid" &&
+                    "grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))]",
                   viewMode === "list" && "grid-cols-1",
-                  viewMode === "compact" && "grid-cols-1 sm:grid-cols-2",
+                  viewMode === "compact" &&
+                    "grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))]",
                 )}
               >
                 {[0, 1, 2, 3, 4, 5].map((i) => (
-                  <ResourceCardSkeleton key={i} variant={viewMode} />
+                  <div key={i} className="min-w-0 h-full">
+                    <ResourceCardSkeleton variant={viewMode} />
+                  </div>
                 ))}
               </div>
             ) : filteredResults.length === 0 ? (
@@ -1720,14 +1752,16 @@ export function ResourcesHubWeb({
               <>
                 <StaggerList
                   className={cn(
-                    "grid gap-4",
-                    viewMode === "grid" && "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3",
+                    "grid gap-5 items-stretch",
+                    viewMode === "grid" &&
+                      "grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))]",
                     viewMode === "list" && "grid-cols-1",
-                    viewMode === "compact" && "grid-cols-1 sm:grid-cols-2",
+                    viewMode === "compact" &&
+                      "grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))]",
                   )}
                 >
                   {displayedResults.map((res) => (
-                    <StaggerItem key={res.id} layout>
+                    <StaggerItem key={res.id} layout className="min-w-0 h-full">
                       <ResourceCard
                         resource={res}
                         variant={viewMode}

@@ -27,6 +27,7 @@ import { WebView } from "react-native-webview";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system";
 import { discoverAIWebResources, CuratedResource } from "../lib/ai-resource-curator";
+import { isValidPublishedResource } from "../components/resources/ResourceTypes";
 
 type Resource = CuratedResource;
 
@@ -159,7 +160,10 @@ export default function ResourcesScreen() {
       const cached = window.localStorage.getItem("cached_db_resources");
       if (cached) {
         try {
-          return JSON.parse(cached);
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) {
+            return parsed.filter((x: any) => isValidPublishedResource(x));
+          }
         } catch (e) {}
       }
     }
@@ -330,12 +334,12 @@ export default function ResourcesScreen() {
         console.warn("Supabase fetch resources:", dbErr);
       }
 
-      // 3. Merge AI Web Items + User Uploads (No duplicates)
+      // 3. Merge AI Web Items + User Uploads (No duplicates, scrub incomplete test uploads like "ABD")
       const existingIds = new Set<string>();
       const merged: Resource[] = [];
 
       [...dbMapped, ...aiWebItems].forEach((item) => {
-        if (!existingIds.has(item.id)) {
+        if (!existingIds.has(item.id) && isValidPublishedResource(item)) {
           existingIds.add(item.id);
           merged.push(item);
         }
@@ -344,6 +348,16 @@ export default function ResourcesScreen() {
       setResources(merged);
       if (typeof window !== "undefined" && window.localStorage) {
         window.localStorage.setItem("cached_db_resources", JSON.stringify(merged));
+        const localUploaded = window.localStorage.getItem("uploaded_resources");
+        if (localUploaded) {
+          try {
+            const parsedLocal = JSON.parse(localUploaded);
+            if (Array.isArray(parsedLocal)) {
+              const cleanedLocal = parsedLocal.filter((x: any) => isValidPublishedResource(x));
+              window.localStorage.setItem("uploaded_resources", JSON.stringify(cleanedLocal));
+            }
+          } catch {}
+        }
       }
     } catch (err) {
       console.warn("Failed to load resources:", err);

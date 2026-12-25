@@ -167,6 +167,16 @@ export function UploadResourceModal({
         haptic("error");
         return false;
       }
+      if (!description.trim() || description.trim().length < 20) {
+        setError("Add a helpful description (at least 20 characters).");
+        haptic("error");
+        return false;
+      }
+      if (!subject || !level) {
+        setError("Select both a topic and a level.");
+        haptic("error");
+        return false;
+      }
     }
     return true;
   };
@@ -421,14 +431,22 @@ export function UploadResourceModal({
             />
 
             <div className="space-y-1.5">
-              <label htmlFor="upload-desc" className="block text-xs font-semibold text-text">
-                Short Description
-              </label>
+              <div className="flex items-center justify-between">
+                <label htmlFor="upload-desc" className="block text-xs font-semibold text-text">
+                  Description (min 20 characters)
+                </label>
+                <span className="text-[11px] text-text-muted tabular-nums">
+                  {description.trim().length}/20+
+                </span>
+              </div>
               <textarea
                 id="upload-desc"
                 rows={3}
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  setError(null);
+                }}
                 placeholder="Summarize what a learner will get from this resource..."
                 className="w-full rounded-xl border border-border bg-surface p-3 text-sm text-text placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
