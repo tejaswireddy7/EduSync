@@ -77,23 +77,8 @@ function ConversationRow({
   const [swipeX, setSwipeX] = useState(0);
 
   const bindSwipe = useDrag(
-    ({ active, movement: [mx], velocity: [vx], direction: [dx], event }) => {
-      const pointerType = (event as PointerEvent | undefined)?.pointerType;
-      if (pointerType && pointerType === "mouse") return;
-      if (active) {
-        setSwipeX(Math.max(-96, Math.min(96, mx * 0.85)));
-      } else {
-        const right = mx > 68 || (vx > 0.45 && dx > 0 && mx > 24);
-        const left = mx < -68 || (vx > 0.45 && dx < 0 && mx < -24);
-        setSwipeX(0);
-        if (right) {
-          haptic("tap");
-          onTogglePin();
-        } else if (left) {
-          haptic("tap");
-          onArchive();
-        }
-      }
+    () => {
+      // Swipe archive/pin gestures remain hidden until DB conversation preferences table is approved
     },
     { axis: "x", filterTaps: true, pointer: { touch: true } },
   );
@@ -111,12 +96,6 @@ function ConversationRow({
   return (
     <div className="relative overflow-hidden rounded-2xl">
       {/* Swipe backgrounds */}
-      {swipeX > 10 && (
-        <div className="absolute inset-y-0 left-0 flex items-center pl-4 text-xs font-bold text-primary">
-          <PinAngleFill className="h-4 w-4 mr-1" />
-          {isPinned ? "Unpin" : "Pin"}
-        </div>
-      )}
       {swipeX < -10 && (
         <div className="absolute inset-y-0 right-0 flex items-center pr-4 text-xs font-bold text-warning">
           <Archive className="h-4 w-4 mr-1" />
@@ -252,13 +231,6 @@ function ConversationRow({
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={onTogglePin}>
-                  {isPinned ? "Unpin chat" : "Pin chat"}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={onToggleMute}>
-                  {isMuted ? "Unmute notifications" : "Mute notifications"}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={onArchive}>Archive chat</DropdownMenuItem>
                 <DropdownMenuItem onClick={onBlock} className="text-danger focus:text-danger">
                   Block user
                 </DropdownMenuItem>

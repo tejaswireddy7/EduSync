@@ -217,32 +217,6 @@ export function ChatStudySpacePanel({
         )}
       </div>
 
-      {/* Pinned Messages */}
-      <div className="space-y-2 border-t border-border pt-4">
-        <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
-          <PinAngleFill className="h-3 w-3 text-primary" />
-          Pinned Messages ({pinnedMsgs.length})
-        </span>
-        {pinnedMsgs.length === 0 ? (
-          <p className="text-xs text-text-muted">
-            Long-press or open any message menu to pin key answers here.
-          </p>
-        ) : (
-          <div className="space-y-1.5">
-            {pinnedMsgs.map((pm) => (
-              <button
-                key={pm.id}
-                type="button"
-                onClick={() => onJumpToMessage?.(pm.id)}
-                className="w-full rounded-xl border border-border bg-surface-2/60 p-2.5 text-left text-xs text-text hover:border-primary/40 cursor-pointer"
-              >
-                <p className="line-clamp-2">{getReadableMessagePreview(pm.message)}</p>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
       {/* Shared Resources */}
       <div className="space-y-2 border-t border-border pt-4">
         <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">

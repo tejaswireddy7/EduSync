@@ -1,4 +1,5 @@
 import React, { Suspense, useState, useEffect, useCallback, useRef } from "react";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { createRootRoute, Outlet, Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
 import { PanelLeftClose, PanelLeftOpen, Sparkles, WifiOff, Zap } from "lucide-react";
@@ -38,8 +39,10 @@ import { Toaster } from "../components/ui/toast";
 import { Button } from "../components/ui/button";
 import { AnimatedNumber, PageTransition, StreakFlame } from "../components/motion";
 import { MotionShowcaseModal } from "../components/motion/MotionShowcaseModal";
-import { AppErrorBoundary, DashboardPendingSkeleton } from "../components/RouteFallbacks";
+import { AppErrorBoundary, DashboardPendingSkeleton, ProfilePendingSkeleton } from "../components/RouteFallbacks";
 import { useScrollToTop } from "../hooks/use-scroll-reset";
+import { getRefreshInterval, queryClient } from "../lib/query-client";
+import { UpdateBanner } from "../components/UpdateBanner";
 
 const MemoizedOutlet = React.memo(function MemoizedOutlet() {
   return <Outlet />;
@@ -51,16 +54,18 @@ export const Route = createRootRoute({
 
 function RootLayout() {
   return (
-    <PreferencesProvider>
-      <ThemeProvider>
-        <TooltipProvider delayDuration={200}>
-          <AppErrorBoundary>
-            <RootShell />
-          </AppErrorBoundary>
-          <Toaster position="bottom-right" />
-        </TooltipProvider>
-      </ThemeProvider>
-    </PreferencesProvider>
+    <QueryClientProvider client={queryClient}>
+      <PreferencesProvider>
+        <ThemeProvider>
+          <TooltipProvider delayDuration={200}>
+            <AppErrorBoundary>
+              <RootShell />
+            </AppErrorBoundary>
+            <Toaster position="bottom-right" />
+          </TooltipProvider>
+        </ThemeProvider>
+      </PreferencesProvider>
+    </QueryClientProvider>
   );
 }
 
@@ -125,36 +130,43 @@ function RootShell() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggleSidebar]);
 
-  // 1. Live Assessments badge (syncs with Supabase + cache + assessment events + window focus)
+  // 1. Live Assessments badge (TanStack Query + Realtime invalidation, read-only)
+  const { refetch: refetchAssessmentsBadge } = useQuery({
+    queryKey: [
+      "badge",
+      "assessments",
+      store.user?.id || "anon",
+      store.surveyAnswers?.focusDomain || "Mobile",
+      store.surveyAnswers?.proficiency || "Beginner",
+      store.submittedAssessmentId || "",
+      store.enrolledCourses?.length || 0,
+    ],
+    enabled: Boolean(store.user?.id),
+    staleTime: 30_000,
+    refetchInterval: () => getRefreshInterval(60_000),
+    queryFn: async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      const uid = user?.id || store.user?.id;
+      if (!uid) return 0;
+      const focusDomain = store.surveyAnswers?.focusDomain || "Mobile";
+      const proficiency = store.surveyAnswers?.proficiency || "Beginner";
+      const list = await fetchDBAssessments(uid, focusDomain, proficiency);
+      const openCount = list.filter((a: any) => a.status !== "submitted").length;
+      setOpenAssessmentsCount(openCount);
+      return openCount;
+    },
+  });
+
   useEffect(() => {
     if (!store.user?.id) {
       setOpenAssessmentsCount(0);
       return;
     }
-    let active = true;
-
-    async function loadAssessmentsCount() {
-      try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-        const uid = user?.id || store.user?.id;
-        if (!uid) return;
-        const focusDomain = store.surveyAnswers?.focusDomain || "Mobile";
-        const proficiency = store.surveyAnswers?.proficiency || "Beginner";
-        const list = await fetchDBAssessments(uid, focusDomain, proficiency);
-        if (!active) return;
-        const openCount = list.filter((a: any) => a.status !== "submitted").length;
-        setOpenAssessmentsCount(openCount);
-      } catch (e) {
-        console.warn("Failed to sync assessment badge count:", e);
-      }
-    }
-
-    void loadAssessmentsCount();
-    const onFocus = () => void loadAssessmentsCount();
-    const onAssessmentsChanged = () => void loadAssessmentsCount();
-    window.addEventListener("focus", onFocus);
+    const onAssessmentsChanged = () => {
+      void refetchAssessmentsBadge();
+    };
     window.addEventListener("edusync:assessments-updated", onAssessmentsChanged);
 
     const assChannel = supabase
@@ -167,121 +179,89 @@ function RootShell() {
           table: "assessments",
           filter: `user_id=eq.${store.user.id}`,
         },
-        () => void loadAssessmentsCount(),
+        () => void refetchAssessmentsBadge(),
       )
       .subscribe();
 
-    const fallbackInterval = setInterval(() => void loadAssessmentsCount(), 45000);
-
     return () => {
-      active = false;
-      clearInterval(fallbackInterval);
-      window.removeEventListener("focus", onFocus);
       window.removeEventListener("edusync:assessments-updated", onAssessmentsChanged);
       supabase.removeChannel(assChannel);
     };
-  }, [
-    store.user?.id,
-    store.submittedAssessmentId,
-    store.surveyAnswers?.focusDomain,
-    store.surveyAnswers?.proficiency,
-    store.enrolledCourses?.length,
-  ]);
+  }, [store.user?.id, refetchAssessmentsBadge]);
 
-  // 2. Realtime Messenger unread badge (focus + Realtime peer_messages + 45s fallback)
+  // 2. Realtime Messenger unread badge (TanStack Query + Realtime peer_messages)
+  const { refetch: refetchUnreadBadge } = useQuery({
+    queryKey: ["badge", "unread-messages", store.user?.id || "anon"],
+    enabled: Boolean(store.user?.id),
+    staleTime: 10_000,
+    refetchInterval: () => getRefreshInterval(15_000),
+    queryFn: async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      const uid = user?.id || store.user?.id;
+      if (!uid) return 0;
+      const count = await fetchDBAllIncomingUnreadCount(uid);
+      setUnreadMessagesCount(count);
+      return count;
+    },
+  });
+
   useEffect(() => {
     if (!store.user?.id) {
       setUnreadMessagesCount(0);
       return;
     }
-    let active = true;
-
-    async function loadUnreadMessages() {
-      try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-        const uid = user?.id || store.user?.id;
-        if (!uid) return;
-        const count = await fetchDBAllIncomingUnreadCount(uid);
-        if (active) setUnreadMessagesCount(count);
-      } catch {
-        // Non-blocking fallback
-      }
-    }
-
-    void loadUnreadMessages();
-    const onFocus = () => void loadUnreadMessages();
-    window.addEventListener("focus", onFocus);
-
     const msgChannel = supabase
       .channel(`sidebar_unread_messages_${store.user.id}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "peer_messages" },
-        () => void loadUnreadMessages(),
+        () => void refetchUnreadBadge(),
       )
       .subscribe();
 
-    const fallbackInterval = setInterval(() => void loadUnreadMessages(), 45000);
-
     return () => {
-      active = false;
-      clearInterval(fallbackInterval);
-      window.removeEventListener("focus", onFocus);
       supabase.removeChannel(msgChannel);
     };
-  }, [store.user?.id]);
+  }, [store.user?.id, refetchUnreadBadge]);
 
-  // 3. Resources badge (route change + focus + 60s fallback)
+  // 3. Resources badge (TanStack Query on route change + focus + 5 min interval)
+  useQuery({
+    queryKey: ["badge", "resources", store.user?.id || "anon", location.pathname],
+    enabled: Boolean(store.user?.id),
+    staleTime: 2 * 60_000,
+    refetchInterval: () => getRefreshInterval(5 * 60_000),
+    queryFn: async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      const uid = user?.id || store.user?.id;
+      if (!uid) return 0;
+
+      const dbRes = await fetchDBResources();
+      const seenKey = `seen_resources_${uid}`;
+      const seenStr = localStorage.getItem(seenKey);
+      const seenIds = seenStr ? JSON.parse(seenStr) : [];
+      const seenSet = new Set(seenIds);
+      const newResources = dbRes.filter((r: any) => r.id && !seenSet.has(r.id));
+
+      if (location.pathname.startsWith("/resources")) {
+        const allIds = dbRes.map((r: any) => r.id).filter(Boolean);
+        localStorage.setItem(seenKey, JSON.stringify(allIds));
+        setNewResourcesCount(0);
+        return 0;
+      }
+      setNewResourcesCount(newResources.length);
+      return newResources.length;
+    },
+  });
+
   useEffect(() => {
     if (!store.user?.id) {
       setNewResourcesCount(0);
-      return;
     }
-    let active = true;
-
-    async function updateNewResourcesBadge() {
-      try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-        const uid = user?.id || store.user?.id;
-        if (!uid) return;
-
-        const dbRes = await fetchDBResources();
-        if (!active) return;
-
-        const seenKey = `seen_resources_${uid}`;
-        const seenStr = localStorage.getItem(seenKey);
-        const seenIds = seenStr ? JSON.parse(seenStr) : [];
-        const seenSet = new Set(seenIds);
-
-        const newResources = dbRes.filter((r: any) => r.id && !seenSet.has(r.id));
-
-        if (location.pathname.startsWith("/resources")) {
-          const allIds = dbRes.map((r: any) => r.id).filter(Boolean);
-          localStorage.setItem(seenKey, JSON.stringify(allIds));
-          setNewResourcesCount(0);
-        } else {
-          setNewResourcesCount(newResources.length);
-        }
-      } catch (err) {
-        console.warn("Failed to check new resources:", err);
-      }
-    }
-
-    void updateNewResourcesBadge();
-    const onFocus = () => void updateNewResourcesBadge();
-    window.addEventListener("focus", onFocus);
-    const fallbackInterval = setInterval(() => void updateNewResourcesBadge(), 60000);
-
-    return () => {
-      active = false;
-      clearInterval(fallbackInterval);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [store.user?.id, location.pathname]);
+  }, [store.user?.id]);
 
   const {
     notifications,
@@ -337,6 +317,18 @@ function RootShell() {
       ActiveIcon: PersonFill,
     },
   ];
+
+  if (location.pathname.startsWith("/u/")) {
+    return (
+      <div className="min-h-[100dvh] w-full max-w-full overflow-x-clip bg-background font-sans text-text antialiased">
+        <AppErrorBoundary resetKey={location.pathname}>
+          <Suspense fallback={<ProfilePendingSkeleton />}>
+            <MemoizedOutlet />
+          </Suspense>
+        </AppErrorBoundary>
+      </div>
+    );
+  }
 
   if (!isAuthenticated) {
     return (
@@ -627,6 +619,8 @@ function RootShell() {
             <ThemeSwitcher />
           </div>
         </header>
+
+        <UpdateBanner />
 
         <main ref={mainScrollRef} className="flex-1 overflow-y-auto overflow-x-hidden pb-20 md:pb-0">
           {isOffline && (

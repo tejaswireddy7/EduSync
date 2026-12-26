@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Alert, Platform } from "react
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useDashboardStore, themeColors, normalizeThemeId } from "../../lib/store";
+import { notifyInfo } from "../../lib/web-feedback";
 import { THEMES } from "../../lib/tokens";
 import { StatCardsWeb, StatCardsSkeleton } from "./StatCardsWeb";
 import { BootstrapIcon } from "../ui/BootstrapIcon";
@@ -66,9 +67,9 @@ export function StatCards() {
   const progressPercent = Math.min(100, Math.round((userXp / nextLevelXp) * 100));
 
   const showXpGuide = () => {
-    Alert.alert(
+    notifyInfo(
       "XP Calculation Guide",
-      "XP represents your Experience Points. You earn it by completing learning tasks:\n\n• Complete Course Assignments: +800 XP\n• Pass Section Video Quizzes: +50 XP\n• Reviewing Syllabus Resources: +10 XP\n• Daily Consecutive Streaks: +100 XP consecutive bonus",
+      "XP tracks progress across assessments, course modules, resource reviews, and study streaks.",
     );
   };
 

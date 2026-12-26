@@ -634,18 +634,27 @@ export function ChatHubWeb(props: ChatHubWebProps) {
                     }));
                   }}
                   onToggleMuteConv={() => {
-                    updateState((prev) => ({
-                      ...prev,
-                      mutedConvIds: prev.mutedConvIds.includes(activeConv.id)
-                        ? prev.mutedConvIds.filter((x) => x !== activeConv.id)
-                        : [...prev.mutedConvIds, activeConv.id],
-                    }));
+                    updateState((prev) => {
+                      const currentlyMuted = prev.mutedConvIds.includes(activeConv.id);
+                      toast.success(
+                        currentlyMuted
+                          ? "Notifications unmuted"
+                          : "Conversation muted",
+                      );
+                      return {
+                        ...prev,
+                        mutedConvIds: currentlyMuted
+                          ? prev.mutedConvIds.filter((x) => x !== activeConv.id)
+                          : [...prev.mutedConvIds, activeConv.id],
+                      };
+                    });
                   }}
                   onArchiveConv={() => {
                     updateState((prev) => ({
                       ...prev,
                       archivedConvIds: [...prev.archivedConvIds, activeConv.id],
                     }));
+                    toast.success("Chat archived");
                     onSelectConversation(null);
                   }}
                   onBlockPeer={() =>

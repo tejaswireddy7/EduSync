@@ -23,6 +23,13 @@ import { ResourcesHubWeb } from "../components/resources/ResourcesHubWeb";
 import type { UploadPayload } from "../components/resources/UploadResourceModal";
 import { fetchDBResources } from "../lib/supabase-db";
 import { withTimeoutAndAbort } from "../lib/route-resilience";
+import { notifyInfo } from "../lib/web-feedback";
+import { useQuery } from "@tanstack/react-query";
+import { getRefreshInterval } from "../lib/query-client";
+import {
+  buildResourceInsertPayload,
+  hydrateDBResourceRow,
+} from "../lib/resource-persistence";
 import { supabase } from "../lib/supabase";
 import { WebView } from "react-native-webview";
 import * as DocumentPicker from "expo-document-picker";
@@ -214,11 +221,7 @@ export default function ResourcesScreen() {
   const [viewingResource, setViewingResource] = useState<any | null>(null);
 
   const showNotice = (title: string, message: string) => {
-    if (Platform.OS === "web") {
-      alert(`${title}: ${message}`);
-    } else {
-      Alert.alert(title, message);
-    }
+    notifyInfo(title, message);
   };
 
   const handleDeleteResource = async (id: string) => {
@@ -314,32 +317,30 @@ export default function ResourcesScreen() {
       let dbMapped: Resource[] = [];
       try {
         const dbRes = await withTimeoutAndAbort(() => fetchDBResources(), 10_000, "Resource Hub");
-        dbMapped = dbRes.map((x: any) => ({
-          id: x.id,
-          title: x.title,
-          subject: x.subject,
-          level: x.level,
-          type: x.type,
-          rating: x.rating || 5.0,
-          downloads: x.downloads || 0,
-          trending: x.trending || false,
-          author: x.author || "Community Contributor",
-          fileName: x.file_name,
-          fileType: x.file_type,
-          fileContent: x.file_content,
-          userId: x.user_id,
-          ai_match_percentage: 92,
-          is_ai_curated: false,
-        }));
+        dbMapped = dbRes.map((x: any) => hydrateDBResourceRow(x) as Resource);
       } catch (dbErr) {
         console.warn("Supabase fetch resources:", dbErr);
       }
 
-      // 3. Merge AI Web Items + User Uploads (No duplicates, scrub incomplete test uploads like "ABD")
+      // Include any locally persisted uploads (covers link-only items created offline or before schema sync)
+      let localUploads: Resource[] = [];
+      if (typeof window !== "undefined" && window.localStorage) {
+        try {
+          const rawLocal = window.localStorage.getItem("uploaded_resources");
+          if (rawLocal) {
+            const parsed = JSON.parse(rawLocal);
+            if (Array.isArray(parsed)) {
+              localUploads = parsed.map((item: any) => hydrateDBResourceRow(item) as Resource);
+            }
+          }
+        } catch {}
+      }
+
+      // 3. Merge DB Uploads + Local Uploads + AI Web Items (No duplicates, scrub incomplete test uploads like "ABD")
       const existingIds = new Set<string>();
       const merged: Resource[] = [];
 
-      [...dbMapped, ...aiWebItems].forEach((item) => {
+      [...dbMapped, ...localUploads, ...aiWebItems].forEach((item) => {
         if (!existingIds.has(item.id) && isValidPublishedResource(item)) {
           existingIds.add(item.id);
           merged.push(item);
@@ -367,13 +368,15 @@ export default function ResourcesScreen() {
     }
   };
 
-  useEffect(() => {
-    loadResources(resources.length === 0);
-    const interval = setInterval(() => {
-      loadResources(false);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, []);
+  useQuery({
+    queryKey: ["resources-hub-list", focusDomain, userProficiency],
+    queryFn: async () => {
+      await loadResources(resources.length === 0);
+      return true;
+    },
+    staleTime: 2 * 60_000,
+    refetchInterval: () => getRefreshInterval(5 * 60_000),
+  });
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -560,23 +563,23 @@ export default function ResourcesScreen() {
       } = await supabase.auth.getUser();
       const authorName = user?.user_metadata?.full_name || store.user?.name || "Anonymous Learner";
 
-      const { error } = await supabase.from("resources").insert({
-        id: uploadedResource.id,
-        title: uploadedResource.title,
-        subject: uploadedResource.subject,
-        level: uploadedResource.level,
-        type: uploadedResource.type,
-        rating: uploadedResource.rating,
-        downloads: uploadedResource.downloads,
-        trending: uploadedResource.trending,
-        author: authorName,
-        focus_domain: uploadedResource.subject,
-        course_title: payload.courseTitle,
-        file_name: uploadedResource.fileName,
-        file_type: uploadedResource.fileType,
-        file_content: uploadedResource.fileContent,
-        user_id: activeUserId,
+      const insertPayload = buildResourceInsertPayload(uploadedResource, {
+        authorName,
+        courseTitle: payload.courseTitle,
+        userId: activeUserId,
       });
+
+      let { error } = await supabase.from("resources").insert(insertPayload);
+      if (
+        error &&
+        (error.code === "42703" ||
+          /column .* (url|description) .* does not exist/i.test(error.message || ""))
+      ) {
+        // Fallback when pre-migration schema lacks url/description columns: file_content retains the link
+        const { url: _u, description: _d, ...legacyPayload } = insertPayload;
+        const retryRes = await supabase.from("resources").insert(legacyPayload);
+        error = retryRes.error;
+      }
       if (error) {
         console.warn("Database insert warning:", error);
       } else {

@@ -13,6 +13,8 @@ import { BootstrapIcon } from "../components/ui/BootstrapIcon";
 import { Header } from "../components/skillora/Header";
 import { LinearGradient } from "expo-linear-gradient";
 import { useDashboardStore, themeColors } from "../lib/store";
+import { useQuery } from "@tanstack/react-query";
+import { getRefreshInterval } from "../lib/query-client";
 import { supabase } from "../lib/supabase";
 import { fetchDBEvaluation, DBEvaluation } from "../lib/supabase-db";
 import { EvaluationHubWeb } from "../components/evaluation/EvaluationHubWeb";
@@ -80,12 +82,16 @@ export default function EvaluationScreen() {
     }
   };
 
-  useEffect(() => {
-    if ((Platform.OS as string) === "web") return;
-    checkSubmissions();
-    const interval = setInterval(checkSubmissions, 30000);
-    return () => clearInterval(interval);
-  }, [store.submittedAssessmentId, focusDomain, userProficiency]);
+  useQuery({
+    queryKey: ["evaluation-submissions-poll", store.submittedAssessmentId, focusDomain, userProficiency],
+    enabled: (Platform.OS as string) !== "web",
+    queryFn: async () => {
+      await checkSubmissions();
+      return true;
+    },
+    staleTime: 60_000,
+    refetchInterval: () => getRefreshInterval(2 * 60_000),
+  });
 
   const loadEvaluation = async (showLoadingIndicator = false) => {
     if (!submittedId) return;
@@ -116,14 +122,16 @@ export default function EvaluationScreen() {
     }
   };
 
-  useEffect(() => {
-    if ((Platform.OS as string) === "web") return;
-    loadEvaluation(!evaluation);
-    const interval = setInterval(() => {
-      loadEvaluation(false);
-    }, 30000);
-    return () => clearInterval(interval);
-  }, [submittedId, focusDomain, userProficiency, submittedTitle]);
+  useQuery({
+    queryKey: ["evaluation-detail-poll", submittedId, focusDomain, userProficiency, submittedTitle],
+    enabled: (Platform.OS as string) !== "web" && Boolean(submittedId),
+    queryFn: async () => {
+      await loadEvaluation(!evaluation);
+      return true;
+    },
+    staleTime: 60_000,
+    refetchInterval: () => getRefreshInterval(2 * 60_000),
+  });
 
   if ((Platform.OS as string) === "web") {
     return (

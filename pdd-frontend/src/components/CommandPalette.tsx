@@ -4,10 +4,12 @@ import {
   BarChart3,
   BookOpen,
   ClipboardCheck,
+  Compass,
   FolderOpen,
   Home,
   MessageSquare,
   Palette,
+  RefreshCw,
   Search,
   Sparkles,
   User,
@@ -68,6 +70,13 @@ const PAGE_ITEMS = [
     shortcut: "G P",
     icon: User,
     keywords: "account streak badges",
+  },
+  {
+    label: "Build my pathway (Onboarding)",
+    path: "/onboarding",
+    shortcut: "G O",
+    icon: Compass,
+    keywords: "onboarding pathway goals survey placement",
   },
 ];
 
@@ -150,6 +159,16 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
               </CommandItem>
             );
           })}
+          <CommandItem
+            value="Retake survey onboarding pathway reset"
+            onSelect={() => {
+              onOpenChange(false);
+              navigate({ to: "/onboarding" as any, search: { retake: "1" } as any });
+            }}
+          >
+            <RefreshCw className="text-primary" />
+            <span>Retake survey</span>
+          </CommandItem>
         </CommandGroup>
 
         {courses.length > 0 && (

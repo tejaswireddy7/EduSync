@@ -18,6 +18,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useNavigate } from "@tanstack/react-router";
 import { useNavigation } from "@react-navigation/native";
 import { useDashboardStore, themeColors } from "../../lib/store";
+import { notifyInfo, notifySuccess } from "../../lib/web-feedback";
 import { supabase } from "../../lib/supabase";
 import { fetchDBCourses } from "../../lib/supabase-db";
 import { getCourseDurationLabel } from "../../lib/course-catalog";
@@ -259,7 +260,7 @@ export function ContinueLearning() {
                       const idOrTitle = c.id || c.title;
                       if (idOrTitle) {
                         store.enrollInCourse(idOrTitle);
-                        Alert.alert(
+                        notifySuccess(
                           "Enrolled Successfully!",
                           `You have enrolled in "${c.title}". It is now in your Continue Learning panel.`,
                         );
@@ -366,7 +367,7 @@ export function ContinueLearning() {
                     ]}
                     onPress={() => {
                       if (!enrolled.some((ec) => ec.title === c.title)) {
-                        Alert.alert(
+                        notifyInfo(
                           "Enroll Required",
                           "Please click the 'Enroll' button to add this course to your learning pathway first.",
                         );
@@ -434,7 +435,7 @@ export function ContinueLearning() {
                                 const idOrTitle = c.id || c.title;
                                 if (idOrTitle) {
                                   (store as any).unenrollFromCourse(idOrTitle);
-                                  Alert.alert(
+                                  notifyInfo(
                                     "Unenrolled",
                                     `You have unenrolled from "${c.title}".`,
                                   );
@@ -454,7 +455,7 @@ export function ContinueLearning() {
                               const idOrTitle = c.id || c.title;
                               if (idOrTitle) {
                                 store.enrollInCourse(idOrTitle);
-                                Alert.alert(
+                                notifySuccess(
                                   "Enrolled Successfully!",
                                   `You have enrolled in "${c.title}". It is now in your Continue Learning panel.`,
                                 );

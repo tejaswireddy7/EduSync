@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useDashboardStore } from "../lib/store";
+import { notifyError, notifyInfo, notifySuccess } from "../lib/web-feedback";
 import { supabase } from "../lib/supabase";
 import {
   getCourseDurationLabel,
@@ -371,7 +372,7 @@ export default function CourseLearnScreen() {
   const handleFifteenMinQuizSubmit = () => {
     const sectList = sections;
     if (q1Answer === null || q2Answer === null) {
-      Alert.alert("Error", "Please answer both questions before submitting.");
+      notifyError("Error", "Please answer both questions before submitting.");
       return;
     }
 
@@ -440,7 +441,7 @@ export default function CourseLearnScreen() {
   const handleOpenPeerMaterial = (m: any) => {
     store.cacheMaterial(m.title, "https://developer.mozilla.org/en-US/");
     if (store.lowDataMode) {
-      Alert.alert(
+      notifySuccess(
         "Low-Data Cache Success",
         `"${m.title}" has been saved in local cache memory for offline access.`,
       );
@@ -463,7 +464,7 @@ export default function CourseLearnScreen() {
     } catch (e) {
       console.warn("Failed to delete remote resource:", e);
     }
-    Alert.alert("Success", "Your uploaded resource has been deleted successfully.");
+    notifySuccess("Success", "Your uploaded resource has been deleted successfully.");
   };
 
   const handleQuizSubmit = (sectionIdx: number) => {
@@ -471,7 +472,7 @@ export default function CourseLearnScreen() {
     if (!sectList || showQuizSectionIdx === null) return;
     const sect = sectList[sectionIdx];
     if (selectedQuizOption === null) {
-      Alert.alert("Error", "Please select an answer first.");
+      notifyInfo("Error", "Please select an answer first.");
       return;
     }
 

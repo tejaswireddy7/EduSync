@@ -12,6 +12,7 @@ import {
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useDashboardStore, themeColors } from "../../lib/store";
+import { notifyInfo, notifySuccess } from "../../lib/web-feedback";
 import { BootstrapIcon } from "../ui/BootstrapIcon";
 
 export function SideRail() {
@@ -26,9 +27,9 @@ export function SideRail() {
   const [showCacheManager, setShowCacheManager] = useState(false);
 
   const showXpGuide = () => {
-    Alert.alert(
+    notifyInfo(
       "XP Calculation Guide",
-      "XP represents your Experience Points. You earn it by completing learning tasks:\n\n• Complete Course Assignments: +800 XP\n• Pass Section Video Quizzes: +50 XP\n• Reviewing Syllabus Resources: +10 XP\n• Daily Consecutive Streaks: +100 XP consecutive bonus",
+      "XP tracks progress across assessments, course modules, resource reviews, and study streaks.",
     );
   };
 
@@ -257,7 +258,7 @@ export function SideRail() {
                 style={[styles.cacheActionBtn, { backgroundColor: "#ef4444" }]}
                 onPress={() => {
                   store.clearOfflineCache();
-                  Alert.alert("Success", "Offline cache memory has been cleared successfully.");
+                  notifySuccess("Success", "Offline cache memory has been cleared successfully.");
                 }}
               >
                 <Text style={styles.cacheActionBtnText}>Clear Cache</Text>
@@ -266,7 +267,7 @@ export function SideRail() {
               <TouchableOpacity
                 style={[styles.cacheActionBtn, { backgroundColor: "#6366f1" }]}
                 onPress={() => {
-                  Alert.alert(
+                  notifySuccess(
                     "Cache Synced",
                     "All focus domain learning documents are synced locally for offline revisit.",
                   );

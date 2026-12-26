@@ -21,6 +21,9 @@ import { BootstrapIcon } from "../components/ui/BootstrapIcon";
 
 import { LinearGradient } from "expo-linear-gradient";
 import { useDashboardStore, themeColors } from "../lib/store";
+import { notifyError, notifyInfo, notifySuccess } from "../lib/web-feedback";
+import { useQuery } from "@tanstack/react-query";
+import { getRefreshInterval } from "../lib/query-client";
 import { supabase } from "../lib/supabase";
 import { ChatHubWeb } from "../components/chat/ChatHubWeb";
 import {
@@ -128,7 +131,7 @@ export default function ChatScreen() {
         }
       } catch (err) {
         console.warn("Document picker failed:", err);
-        Alert.alert("Error", "Failed to select document.");
+        notifyError("Error", "Failed to select document.");
       }
     }
   };
@@ -169,7 +172,7 @@ export default function ChatScreen() {
       }, 100);
     } catch (err) {
       console.error("File upload failed:", err);
-      Alert.alert("Upload Error", "Failed to upload attachment.");
+      notifyError("Upload Error", "Failed to upload attachment.");
     }
   };
 
@@ -205,17 +208,17 @@ export default function ChatScreen() {
       }, 100);
     } catch (err) {
       console.error("File upload failed:", err);
-      Alert.alert("Upload Error", "Failed to upload attachment.");
+      notifyError("Upload Error", "Failed to upload attachment.");
     }
   };
 
   const handleDisconnect = async (connId: string) => {
     try {
       await deleteDBConnection(connId);
-      Alert.alert("Success", "Disconnected successfully.");
+      notifySuccess("Disconnected successfully");
       loadInitialData();
     } catch (e) {
-      Alert.alert("Error", "Failed to disconnect.");
+      notifyError("Error", "Failed to disconnect.");
     }
   };
 
@@ -226,10 +229,10 @@ export default function ChatScreen() {
       } else {
         await blockDBUserDirect(currentUserId, peerId);
       }
-      Alert.alert("Success", "User blocked successfully.");
+      notifySuccess("User blocked");
       loadInitialData();
     } catch (e) {
-      Alert.alert("Error", "Failed to block user.");
+      notifyError("Error", "Failed to block user.");
     }
   };
 
@@ -240,10 +243,10 @@ export default function ChatScreen() {
         setSelectedPeerProfile(profile);
         setShowAnalyticsModal(true);
       } else {
-        Alert.alert("No Data", "This user hasn't initialized their profile stats yet.");
+        notifyInfo("No Data", "This user hasn't initialized their profile stats yet.");
       }
     } catch (e) {
-      Alert.alert("Error", "Failed to load peer analytics.");
+      notifyError("Error", "Failed to load peer analytics.");
     }
   };
 
@@ -439,77 +442,104 @@ export default function ChatScreen() {
     loadInitialData();
   }, [currentUserId]);
 
-  // 2. Poll connections and unread states periodically in background
-  useEffect(() => {
-    if (!currentUserId) return;
+  // 2. TanStack Query background refresh + Realtime for connections and unread states
+  const pollUpdates = async () => {
+    if (!currentUserId) return false;
+    try {
+      const [conns, convParts, unreadCountsMap] = await Promise.all([
+        fetchDBConnections(currentUserId),
+        fetchDBConversations(currentUserId),
+        fetchDBConversationUnreadCounts(currentUserId),
+      ]);
 
-    const pollUpdates = async () => {
-      try {
-        const [conns, convParts, unreadCountsMap] = await Promise.all([
-          fetchDBConnections(currentUserId),
-          fetchDBConversations(currentUserId),
-          fetchDBConversationUnreadCounts(currentUserId),
-        ]);
+      setConnections(conns);
+      setUnreadCounts(unreadCountsMap || {});
 
-        setConnections(conns);
-        setUnreadCounts(unreadCountsMap || {});
+      const grouped = convParts.reduce((acc: any, cp: any) => {
+        acc[cp.conversation_id] = acc[cp.conversation_id] || [];
+        acc[cp.conversation_id].push(cp.user_id);
+        return acc;
+      }, {});
 
-        const grouped = convParts.reduce((acc: any, cp: any) => {
-          acc[cp.conversation_id] = acc[cp.conversation_id] || [];
-          acc[cp.conversation_id].push(cp.user_id);
-          return acc;
-        }, {});
-
-        const activeConversations: Conversation[] = [];
-        const seenPeerIds = new Set<string>();
-        Object.keys(grouped).forEach((convId) => {
-          const members = grouped[convId];
-          if (members.includes(currentUserId)) {
-            const peerId = members.find((mId: string) => mId !== currentUserId);
-            if (peerId && !seenPeerIds.has(peerId)) {
-              const peerObj = peers.find((p) => p.id === peerId);
-              if (peerObj) {
-                seenPeerIds.add(peerId);
-                activeConversations.push({
-                  id: convId,
-                  peer: peerObj,
-                });
-              }
+      const activeConversations: Conversation[] = [];
+      const seenPeerIds = new Set<string>();
+      Object.keys(grouped).forEach((convId) => {
+        const members = grouped[convId];
+        if (members.includes(currentUserId)) {
+          const peerId = members.find((mId: string) => mId !== currentUserId);
+          if (peerId && !seenPeerIds.has(peerId)) {
+            const peerObj = peers.find((p) => p.id === peerId);
+            if (peerObj) {
+              seenPeerIds.add(peerId);
+              activeConversations.push({
+                id: convId,
+                peer: peerObj,
+              });
             }
           }
-        });
-        setConversations(activeConversations);
-      } catch (err) {}
-    };
-
-    pollUpdates();
-    const onFocus = () => pollUpdates();
-    if (typeof window !== "undefined") {
-      window.addEventListener("focus", onFocus);
+        }
+      });
+      setConversations(activeConversations);
+      return true;
+    } catch {
+      return false;
     }
-    const interval = setInterval(pollUpdates, 30000);
+  };
+
+  useQuery({
+    queryKey: ["chat-connections-unread", currentUserId || "anon", peers.length],
+    enabled: Boolean(currentUserId),
+    staleTime: 10_000,
+    refetchInterval: () => getRefreshInterval(15_000),
+    queryFn: pollUpdates,
+  });
+
+  useEffect(() => {
+    if (!currentUserId) return;
 
     // Realtime listener for messages and connection changes
     const channel = supabase
       .channel("global_messages_indicator")
       .on("postgres_changes", { event: "*", schema: "public", table: "peer_messages" }, () => {
-        pollUpdates();
+        void pollUpdates();
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "peer_connections" }, () => {
-        pollUpdates();
+        void pollUpdates();
       })
       .subscribe();
 
     return () => {
-      clearInterval(interval);
-      if (typeof window !== "undefined") {
-        window.removeEventListener("focus", onFocus);
-      }
       supabase.removeChannel(channel);
     };
   }, [currentUserId, peers]);
 
-  // 3. Load active conversation messages and subscribe to Realtime
+  // 3. Load active conversation messages, fallback TanStack Query sync, and subscribe to Realtime
+  useQuery({
+    queryKey: ["chat-active-read-sync", activeConv?.id || "none"],
+    enabled: Boolean(activeConv?.id),
+    staleTime: 10_000,
+    refetchInterval: () => getRefreshInterval(15_000),
+    queryFn: async () => {
+      if (!activeConv) return false;
+      const paged = await fetchDBMessagesPaged(activeConv.id, 30, 0);
+      setMessages((prev) => {
+        const next = [...prev];
+        paged.forEach((updatedMsg) => {
+          const idx = next.findIndex((m) => m.id === updatedMsg.id);
+          if (idx !== -1) {
+            next[idx] = updatedMsg;
+          } else {
+            next.push(updatedMsg);
+          }
+        });
+        return next.sort(
+          (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+        );
+      });
+      return true;
+    },
+  });
+
   useEffect(() => {
     if (!activeConv) {
       setMessages([]);
@@ -532,29 +562,6 @@ export default function ChatScreen() {
     }
 
     getMessagesInit();
-
-    // Fallback sync every 30s (Realtime UPDATE handles live read-receipts)
-    const readStatusInterval = setInterval(async () => {
-      if (activeConv) {
-        const paged = await fetchDBMessagesPaged(activeConv.id, 30, 0);
-        if (active) {
-          setMessages((prev) => {
-            const next = [...prev];
-            paged.forEach((updatedMsg) => {
-              const idx = next.findIndex((m) => m.id === updatedMsg.id);
-              if (idx !== -1) {
-                next[idx] = updatedMsg;
-              } else {
-                next.push(updatedMsg);
-              }
-            });
-            return next.sort(
-              (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
-            );
-          });
-        }
-      }
-    }, 30000);
 
     // Subscribe to realtime message inserts and read-receipt updates in conversation
     const channel = supabase
@@ -606,7 +613,6 @@ export default function ChatScreen() {
 
     return () => {
       active = false;
-      clearInterval(readStatusInterval);
       supabase.removeChannel(channel);
     };
   }, [activeConv]);
@@ -654,10 +660,10 @@ export default function ChatScreen() {
   const handleSendRequest = async (receiverId: string) => {
     try {
       await sendDBConnectionRequest(currentUserId, receiverId);
-      Alert.alert("Success", "Connection request sent!");
+      notifySuccess("Connection request sent");
       loadInitialData();
     } catch (e) {
-      Alert.alert("Error", "Failed to send connection request.");
+      notifyError("Error", "Failed to send connection request.");
     }
   };
 
@@ -668,10 +674,10 @@ export default function ChatScreen() {
   ) => {
     try {
       await updateDBConnectionStatus(connId, status, senderId, currentUserId);
-      Alert.alert("Success", `Request ${status === "accepted" ? "accepted" : "rejected"}!`);
+      notifySuccess(`Request ${status === "accepted" ? "accepted" : "declined"}`);
       loadInitialData();
     } catch (e) {
-      Alert.alert("Error", "Failed to process request.");
+      notifyError("Error", "Failed to process request.");
     }
   };
 
@@ -686,7 +692,7 @@ export default function ChatScreen() {
         scrollViewRef.current?.scrollToEnd({ animated: true });
       }, 100);
     } catch (e) {
-      Alert.alert("Error", "Failed to send message.");
+      notifyError("Error", "Failed to send message.");
     }
   };
 
@@ -1041,7 +1047,7 @@ export default function ChatScreen() {
                                     });
                                     setTab("chats");
                                   } catch (err) {
-                                    Alert.alert("Error", "Failed to start conversation.");
+                                    notifyError("Error", "Failed to start conversation.");
                                   }
                                 }}
                                 style={[styles.actionBtn, { backgroundColor: "#10b981" }]}
@@ -1191,7 +1197,7 @@ export default function ChatScreen() {
                                   });
                                   setTab("chats");
                                 } catch (err) {
-                                  Alert.alert("Error", "Failed to start conversation.");
+                                  notifyError("Error", "Failed to start conversation.");
                                 }
                               }}
                               style={[styles.actionBtn, { backgroundColor: "#10b981" }]}

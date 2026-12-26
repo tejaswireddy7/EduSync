@@ -12,6 +12,7 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useDashboardStore } from "../../lib/store";
 import { supabase } from "../../lib/supabase";
+import { ConfirmDialog } from "../ui/confirm-dialog";
 
 type SidebarItem = {
   icon: keyof typeof Feather.glyphMap | keyof typeof MaterialCommunityIcons.glyphMap;
@@ -53,6 +54,7 @@ interface SidebarProps {
 
 export function Sidebar({ activeRoute = "Dashboard", onNavigate }: SidebarProps) {
   const store = useDashboardStore();
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = React.useState(false);
 
   const handleLogout = async () => {
     const doLogout = async () => {
@@ -61,9 +63,7 @@ export function Sidebar({ activeRoute = "Dashboard", onNavigate }: SidebarProps)
     };
 
     if (Platform.OS === "web") {
-      if (window.confirm("Are you sure you want to log out?")) {
-        await doLogout();
-      }
+      setLogoutConfirmOpen(true);
     } else {
       Alert.alert("Log Out", "Are you sure you want to log out?", [
         { text: "Cancel", style: "cancel" },
@@ -147,6 +147,20 @@ export function Sidebar({ activeRoute = "Dashboard", onNavigate }: SidebarProps)
         <MaterialCommunityIcons name="logout" size={14} color="#ef4444" />
         <Text style={styles.logoutBtnText}>Log Out</Text>
       </TouchableOpacity>
+      {Platform.OS === "web" && (
+        <ConfirmDialog
+          open={logoutConfirmOpen}
+          onOpenChange={setLogoutConfirmOpen}
+          title="Log out of EduSync?"
+          description="Your local session and cached study view for this account will be cleared."
+          confirmLabel="Log out"
+          onConfirm={async () => {
+            setLogoutConfirmOpen(false);
+            await supabase.auth.signOut();
+            store.resetStore();
+          }}
+        />
+      )}
     </View>
   );
 }

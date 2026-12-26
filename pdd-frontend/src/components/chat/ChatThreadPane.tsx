@@ -30,6 +30,7 @@ import {
 import { Layers, PanelRight, RotateCw } from "lucide-react";
 import { SPRING_TOKENS } from "@/lib/motion";
 import { usePreferences } from "@/lib/preferences";
+import { setBackgroundPauseFlag } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -188,10 +189,6 @@ function MessageBubbleRow({
       {...bindSwipeReply()}
       onMouseEnter={() => setShowEmojiHover(true)}
       onMouseLeave={() => setShowEmojiHover(false)}
-      onDoubleClick={() => {
-        haptic("tap");
-        onToggleReaction(msg.id, "❤️");
-      }}
       style={{ transform: swipeX ? `translateX(${swipeX}px)` : undefined }}
       className={cn(
         "group relative flex flex-col px-3 sm:px-5",
@@ -296,37 +293,13 @@ function MessageBubbleRow({
           </div>
         )}
 
-        {/* Hover Quick Emoji & Context Actions */}
+        {/* Context Actions (local-only reactions/edit/delete/pin hidden until DB sync) */}
         <div
           className={cn(
             "flex items-center gap-0.5 transition-opacity",
             showEmojiHover ? "opacity-100" : "opacity-0 group-focus-within:opacity-100",
           )}
         >
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label="React to message"
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-surface border border-border text-text-muted hover:text-text cursor-pointer"
-              >
-                <EmojiSmile className="h-3.5 w-3.5" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" className="flex items-center gap-1 p-1.5 min-w-0">
-              {QUICK_EMOJIS.map((em) => (
-                <button
-                  key={em}
-                  type="button"
-                  onClick={() => onToggleReaction(msg.id, em)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-base hover:bg-surface-2 cursor-pointer"
-                >
-                  {em}
-                </button>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
@@ -350,77 +323,22 @@ function MessageBubbleRow({
               >
                 Copy text
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onTogglePinMsg(msg.id)}>
-                <PinAngleFill className="h-3.5 w-3.5 mr-2" />
-                {isPinned ? "Unpin message" : "Pin message"}
-              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onSaveNote(msg)}>
                 <BookHalf className="h-3.5 w-3.5 mr-2" />
                 Save to study notes
               </DropdownMenuItem>
-              {isMine && !card && (
-                <DropdownMenuItem onClick={() => onStartEdit(msg)}>
-                  Edit message
-                </DropdownMenuItem>
-              )}
-              {isMine && (
-                <DropdownMenuItem
-                  onClick={() => onDeleteMsg(msg.id)}
-                  className="text-danger focus:text-danger"
-                >
-                  Delete
-                </DropdownMenuItem>
-              )}
-              {!isMine && (
-                <DropdownMenuItem
-                  onClick={() => onReportMsg(msg.id)}
-                  className="text-warning focus:text-warning"
-                >
-                  Report message
-                </DropdownMenuItem>
-              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       </div>
 
-      {/* Reactions + Meta/Read Receipts Row */}
+      {/* Meta / Read Receipts Row */}
       <div
         className={cn(
           "mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-text-muted",
           isMine ? "justify-end" : "justify-start",
         )}
       >
-        {reactionEntries.map(([emoji, users]) => {
-          const reactedByMe = users.includes(currentUserId);
-          return (
-            <motion.button
-              key={emoji}
-              type="button"
-              initial={prefersReducedMotion ? false : { scale: 0.7 }}
-              animate={{ scale: 1 }}
-              transition={SPRING_TOKENS.bouncy}
-              onClick={() => onToggleReaction(msg.id, emoji)}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold cursor-pointer",
-                reactedByMe
-                  ? "border-primary/40 bg-primary/15 text-primary"
-                  : "border-border bg-surface text-text",
-              )}
-            >
-              <span>{emoji}</span>
-              <span>{users.length}</span>
-            </motion.button>
-          );
-        })}
-
-        {isPinned && (
-          <span className="inline-flex items-center gap-0.5 text-primary font-semibold">
-            <PinAngleFill className="h-2.5 w-2.5" />
-            Pinned
-          </span>
-        )}
-        {isEdited && <span>(edited)</span>}
         <span className="tabular-nums">{timeLabel}</span>
 
         {isMine && (
@@ -551,7 +469,7 @@ export function ChatThreadPane({
   const scrollParentRef = useRef<HTMLDivElement | null>(null);
   const prevMsgCountRef = useRef(0);
 
-  // Sync draft when switching conversations
+  // Sync draft when switching conversations & pause background refresh while typing
   useEffect(() => {
     setDraft(clientState.drafts[conversation.id] || "");
     setReplyTarget(null);
@@ -559,6 +477,13 @@ export function ChatThreadPane({
     setThreadSearchOpen(false);
     setThreadSearchQuery("");
   }, [conversation.id]);
+
+  useEffect(() => {
+    setBackgroundPauseFlag("chat-composer-draft", draft.trim().length > 0);
+    return () => {
+      setBackgroundPauseFlag("chat-composer-draft", false);
+    };
+  }, [draft]);
 
   // Respect mobile on-screen keyboard via visualViewport
   useEffect(() => {
@@ -810,20 +735,6 @@ export function ChatThreadPane({
           </Button>
 
           <Button
-            variant="ghost"
-            size="sm"
-            onClick={onTogglePinConv}
-            aria-label={isPinnedConv ? "Unpin conversation" : "Pin conversation"}
-            className="h-9 w-9 p-0 rounded-xl"
-          >
-            {isPinnedConv ? (
-              <PinAngleFill className="h-4 w-4 text-primary" />
-            ) : (
-              <PinAngle className="h-4 w-4" />
-            )}
-          </Button>
-
-          <Button
             variant={threadSearchOpen ? "secondary" : "ghost"}
             size="sm"
             onClick={() => setThreadSearchOpen((o) => !o)}
@@ -858,10 +769,6 @@ export function ChatThreadPane({
               <DropdownMenuItem onClick={onStartFocusSession} className="sm:hidden">
                 Start 25-min study session
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={onToggleMuteConv}>
-                {isMutedConv ? "Unmute notifications" : "Mute notifications"}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={onArchiveConv}>Archive chat</DropdownMenuItem>
               <DropdownMenuItem onClick={onOpenPrivacySettings}>
                 Privacy & safety settings
               </DropdownMenuItem>
@@ -870,9 +777,6 @@ export function ChatThreadPane({
               </DropdownMenuItem>
               <DropdownMenuItem onClick={onBlockPeer} className="text-danger focus:text-danger">
                 Block peer
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={onReportConv} className="text-warning focus:text-warning">
-                Report conversation
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

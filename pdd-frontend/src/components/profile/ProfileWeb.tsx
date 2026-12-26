@@ -3,6 +3,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { useDrag } from "@use-gesture/react";
 import { ChevronRight, Eye, HouseDoor } from "react-bootstrap-icons";
 import { useDashboardStore } from "@/lib/store";
+import { useProgress } from "@/lib/useProgress";
+import { upsertPublicPortfolio } from "@/lib/supabase-db";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -102,16 +104,17 @@ export function ProfileWeb({
   handleLogout,
 }: ProfileWebProps) {
   const store = useDashboardStore();
+  const progress = useProgress();
   const navigate = useNavigate();
 
-  const userId = store.user?.id;
-  const userName = store.user?.name || "Student";
+  const userId = progress.userId || undefined;
+  const userName = progress.userName;
   const userEmail = store.user?.email || "";
   const focusDomain = store.surveyAnswers?.focusDomain || "Frontend";
   const proficiency = store.surveyAnswers?.proficiency || "Beginner";
-  const streak = store.user?.streak ?? 0;
-  const xp = store.user?.xp ?? 0;
-  const level = Math.floor(xp / 5000) + 1;
+  const streak = progress.streak;
+  const xp = progress.xp;
+  const level = progress.level;
   const enrolledCourses = store.enrolledCourses || [];
   const completedCourses = enrolledCourses.filter((c) => c.progress === 100);
   const recommendedCourses = store.recommendations?.courses || [];
@@ -179,6 +182,72 @@ export function ProfileWeb({
       };
     });
   }, [achievementsRaw, streak, xp, completedCourses.length]);
+
+  // Keep /u/:username public portfolio mirror synced with privacy & stats (never stores email)
+  useEffect(() => {
+    if (!userId || !ext.username) return;
+    void upsertPublicPortfolio(userId, {
+      username: ext.username,
+      user_id: userId,
+      visibility: ext.privacy.visibility,
+      name: userName,
+      headline: ext.headline,
+      location: ext.location,
+      target_role: ext.targetRole,
+      focus_domain: focusDomain,
+      proficiency,
+      bio: ext.bio,
+      open_to_opportunities: ext.openToOpportunities,
+      github_url: ext.links.github,
+      linkedin_url: ext.links.linkedin,
+      website_url: ext.links.website,
+      skills: ext.skills.map((s) => ({
+        id: s.id,
+        name: s.name,
+        category: s.category,
+        proficiency: s.proficiency,
+      })),
+      projects: ext.projects.map((p) => ({
+        id: p.id,
+        title: p.title,
+        description: p.description,
+        tech: p.tech,
+        githubUrl: p.githubUrl,
+        liveUrl: p.liveUrl,
+        status: p.status,
+      })),
+      badges: enrichedAchievements
+        .filter((a) => a.unlocked)
+        .map((a) => ({
+          title: a.title,
+          requirement: a.requirement,
+          rarity: a.rarity,
+        })),
+      show_scores: ext.privacy.showScores,
+      xp,
+      streak,
+      courses_completed: completedCourses.length,
+      assessments_passed: ext.privacy.showScores ? realMetrics.assessmentsPassed : null,
+      career_fit_score:
+        ext.privacy.showScores &&
+        typeof progress.careerFitScore === "number" &&
+        progress.careerFitScore > 0
+          ? progress.careerFitScore
+          : null,
+    });
+  }, [
+    userId,
+    userName,
+    focusDomain,
+    proficiency,
+    ext,
+    xp,
+    streak,
+    completedCourses.length,
+    realMetrics.assessmentsPassed,
+    enrichedAchievements,
+    progress.careerFitScore,
+  ]);
 
   const handleDownloadResume = () => {
     const win = window.open("", "_blank");

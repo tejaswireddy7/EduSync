@@ -19,6 +19,8 @@ import { SurveyModal } from "../components/skillora/SurveyModal";
 import { DashboardPlanCard } from "../components/onboarding/DashboardPlanCard";
 import { DashboardWebLower } from "../components/dashboard/DashboardWebLower";
 import { useDashboardStore, themeColors, normalizeThemeId } from "../lib/store";
+import { useQuery } from "@tanstack/react-query";
+import { getRefreshInterval } from "../lib/query-client";
 
 export default function DashboardScreen() {
   const store = useDashboardStore();
@@ -29,28 +31,16 @@ export default function DashboardScreen() {
   const themeId = normalizeThemeId(store.appTheme);
   const currentColors = themeColors[themeId] || themeColors.aurora;
 
-  useEffect(() => {
-    if (store.token) {
-      store.fetchRecommendations();
-    }
-    const onFocus = () => {
-      if (store.token) store.fetchRecommendations();
-    };
-    if (typeof window !== "undefined") {
-      window.addEventListener("focus", onFocus);
-    }
-    const interval = setInterval(() => {
-      if (store.token) {
-        store.fetchRecommendations();
-      }
-    }, 45000);
-    return () => {
-      clearInterval(interval);
-      if (typeof window !== "undefined") {
-        window.removeEventListener("focus", onFocus);
-      }
-    };
-  }, [store.token, focusDomain, proficiency]);
+  useQuery({
+    queryKey: ["dashboard-recommendations", store.user?.id || "anon", focusDomain, proficiency],
+    enabled: Boolean(store.token),
+    queryFn: async () => {
+      await store.fetchRecommendations();
+      return true;
+    },
+    staleTime: 30_000,
+    refetchInterval: () => getRefreshInterval(60_000),
+  });
 
   const onRefresh = async () => {
     setRefreshing(true);

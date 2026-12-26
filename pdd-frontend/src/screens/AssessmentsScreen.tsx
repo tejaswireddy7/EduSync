@@ -16,11 +16,15 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Header } from "../components/skillora/Header";
 import { BootstrapIcon } from "../components/ui/BootstrapIcon";
 import { useDashboardStore, themeColors } from "../lib/store";
+import { useProgress } from "../lib/useProgress";
 import { supabase } from "../lib/supabase";
 import { fetchDBAssessments, saveAssessmentSubmission, updateDBAssessment } from "../lib/supabase-db";
 import { buildQuizTopicBreakdown } from "../lib/analytics-helpers";
 import { computeScaledAssessmentXp } from "../lib/xp-rules";
 import { withTimeoutAndAbort } from "../lib/route-resilience";
+import { notifyInfo } from "../lib/web-feedback";
+import { useQuery } from "@tanstack/react-query";
+import { getRefreshInterval, setBackgroundPauseFlag } from "../lib/query-client";
 import { adaptiveApi } from "../lib/api";
 import * as DocumentPicker from "expo-document-picker";
 import { useNavigate } from "@tanstack/react-router";
@@ -148,6 +152,7 @@ const getXpLost = (a: { status: string; due_date?: string; deadline?: string }) 
 
 export default function AssessmentsScreen() {
   const store = useDashboardStore();
+  const progress = useProgress();
   const focusDomain = store.surveyAnswers?.focusDomain || "Mobile";
   const userProficiency = store.surveyAnswers?.proficiency || "Beginner";
   const appTheme = store.appTheme || "light";
@@ -211,22 +216,20 @@ export default function AssessmentsScreen() {
     .map((c: any) => c.id || c.course_id || c.title || "")
     .join(",");
 
-  useEffect(() => {
-    loadData(items.length === 0);
-    const onFocus = () => loadData(false);
-    if (typeof window !== "undefined") {
-      window.addEventListener("focus", onFocus);
-    }
-    const interval = setInterval(() => {
-      loadData(false);
-    }, 45000);
-    return () => {
-      clearInterval(interval);
-      if (typeof window !== "undefined") {
-        window.removeEventListener("focus", onFocus);
-      }
-    };
-  }, [focusDomain, userProficiency, enrolledCoursesKey]);
+  const isFlowOpenRef = useRef(false);
+
+  useQuery({
+    queryKey: ["assessments-list", store.user?.id || "anon", focusDomain, userProficiency, enrolledCoursesKey],
+    queryFn: async () => {
+      await loadData(items.length === 0);
+      return true;
+    },
+    staleTime: 30_000,
+    refetchInterval: () =>
+      isFlowOpenRef.current ? false : getRefreshInterval(60_000, { extraPaused: true }),
+    refetchOnWindowFocus: () => !isFlowOpenRef.current,
+    enabled: Boolean(store.user?.id),
+  });
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -315,8 +318,8 @@ export default function AssessmentsScreen() {
   };
 
   if ((Platform.OS as string) === "web") {
-    const userXp = store.user?.xp || 0;
-    const computedLevel = Math.floor(userXp / 5000) + 1;
+    const userXp = progress.xp;
+    const computedLevel = progress.level;
     if (loadTimedOut && items.length === 0) {
       return (
         <div className="mx-auto flex min-h-[50vh] max-w-md flex-col items-center justify-center p-6 text-center space-y-3">
@@ -336,14 +339,18 @@ export default function AssessmentsScreen() {
       <AssessmentsHubWeb
         rawItems={items as RawAssessment[]}
         loading={loading}
-        userId={store.user?.id || null}
-        userName={store.user?.name || "Learner"}
+        userId={progress.userId}
+        userName={progress.userName}
         userXp={userXp}
         userLevel={computedLevel}
-        userStreak={store.user?.streak || 0}
+        userStreak={progress.streak}
         focusDomain={focusDomain}
         onUpdateAssessment={handleUpdateById}
         onRefresh={loadData}
+        onFlowOpenChange={(open) => {
+          isFlowOpenRef.current = open;
+          setBackgroundPauseFlag("active-quiz", open);
+        }}
       />
     );
   }
@@ -557,7 +564,7 @@ function SubmissionPanel({
     if (!customFileText.trim()) return;
     const name = customFileText.trim();
     if (files.some((f) => f.name === name)) {
-      Alert.alert("Duplicate File", "This file is already attached.");
+      notifyInfo("Duplicate File", "This file is already attached.");
       return;
     }
     const size = 1024;

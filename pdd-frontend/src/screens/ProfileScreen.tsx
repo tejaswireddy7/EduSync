@@ -13,6 +13,9 @@ import {
 } from "react-native";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useDashboardStore, themeColors as storeThemeColors, normalizeThemeId } from "../lib/store";
+import { useProgress } from "../lib/useProgress";
+import { notifyError, notifyInfo, notifySuccess } from "../lib/web-feedback";
+import { ConfirmDialog } from "../components/ui/confirm-dialog";
 import { THEMES } from "../lib/tokens";
 import { supabase } from "../lib/supabase";
 import { SurveyModal } from "../components/skillora/SurveyModal";
@@ -47,12 +50,14 @@ import { BootstrapIcon } from "../components/ui/BootstrapIcon";
 
 export default function ProfileScreen() {
   const store = useDashboardStore();
-  const userName = store.user?.name || "Student";
+  const progress = useProgress();
+  const userName = progress.userName || "Student";
   const userEmail = store.user?.email || "";
   const focusDomain = store.surveyAnswers?.focusDomain || "Mobile";
   const userProficiency = store.surveyAnswers?.proficiency || "Beginner";
-  const streak = store.user?.streak ?? 0;
-  const xp = store.user?.xp ?? 0;
+  const streak = progress.streak;
+  const xp = progress.xp;
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const enrolled = store.enrolledCourses || [];
   const registeredCourses = enrolled.filter((c) => c.progress < 100);
   const completedCourses = enrolled.filter((c) => c.progress === 100);
@@ -188,10 +193,10 @@ export default function ProfileScreen() {
 
       if (error) throw error;
 
-      Alert.alert("Success", `${blockedName} has been unblocked successfully.`);
+      notifySuccess("Success", `${blockedName} has been unblocked successfully.`);
       loadBlockedUsers();
     } catch (e) {
-      Alert.alert("Error", "Failed to unblock user. Please try again.");
+      notifyError("Error", "Failed to unblock user. Please try again.");
     }
   };
 
@@ -202,9 +207,7 @@ export default function ProfileScreen() {
     };
 
     if (Platform.OS === "web") {
-      if (window.confirm("Are you sure you want to log out?")) {
-        await doLogout();
-      }
+      setLogoutConfirmOpen(true);
     } else {
       Alert.alert("Log Out", "Are you sure you want to log out?", [
         { text: "Cancel", style: "cancel" },
@@ -215,22 +218,22 @@ export default function ProfileScreen() {
 
   const handleUpdatePassword = async () => {
     if (!newPassword || !confirmPassword) {
-      Alert.alert("Error", "Please fill in all password fields.");
+      notifyError("Error", "Please fill in all password fields.");
       return;
     }
     if (newPassword !== confirmPassword) {
-      Alert.alert("Error", "Passwords do not match.");
+      notifyError("Error", "Passwords do not match.");
       return;
     }
     setIsUpdatingPassword(true);
     try {
       const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) throw error;
-      Alert.alert("Success", "Password updated successfully.");
+      notifySuccess("Password updated", "Your password has been updated successfully.");
       setNewPassword("");
       setConfirmPassword("");
     } catch (e: any) {
-      Alert.alert("Error", e.message || "Failed to update password.");
+      notifyError("Error", e.message || "Failed to update password.");
     } finally {
       setIsUpdatingPassword(false);
     }
@@ -254,21 +257,35 @@ export default function ProfileScreen() {
 
   if (Platform.OS === "web") {
     return (
-      <ProfileWeb
-        achievementsRaw={dbAchievements}
-        blockedUsers={blockedUsers}
-        loadingBlocked={loadingBlocked}
-        pushNotifs={pushNotifs}
-        setPushNotifs={setPushNotifs}
-        newPassword={newPassword}
-        confirmPassword={confirmPassword}
-        isUpdatingPassword={isUpdatingPassword}
-        setNewPassword={setNewPassword}
-        setConfirmPassword={setConfirmPassword}
-        handleUpdatePassword={handleUpdatePassword}
-        handleUnblock={handleUnblock}
-        handleLogout={handleLogout}
-      />
+      <>
+        <ProfileWeb
+          achievementsRaw={dbAchievements}
+          blockedUsers={blockedUsers}
+          loadingBlocked={loadingBlocked}
+          pushNotifs={pushNotifs}
+          setPushNotifs={setPushNotifs}
+          newPassword={newPassword}
+          confirmPassword={confirmPassword}
+          isUpdatingPassword={isUpdatingPassword}
+          setNewPassword={setNewPassword}
+          setConfirmPassword={setConfirmPassword}
+          handleUpdatePassword={handleUpdatePassword}
+          handleUnblock={handleUnblock}
+          handleLogout={handleLogout}
+        />
+        <ConfirmDialog
+          open={logoutConfirmOpen}
+          onOpenChange={setLogoutConfirmOpen}
+          title="Log out of EduSync?"
+          description="Your local session and cached study view for this account will be cleared."
+          confirmLabel="Log out"
+          onConfirm={async () => {
+            setLogoutConfirmOpen(false);
+            await supabase.auth.signOut();
+            store.resetStore();
+          }}
+        />
+      </>
     );
   }
 
@@ -547,7 +564,7 @@ export default function ProfileScreen() {
             activeOpacity={0.8}
             onPress={() => {
               store.triggerManualSurvey();
-              Alert.alert(
+              notifyInfo(
                 "Survey Initialized",
                 "The onboarding configuration modal has been queued. Navigate to the Home dashboard tab to reconfigure your parameters.",
               );
@@ -664,21 +681,35 @@ export default function ProfileScreen() {
               const selected = themeId === (th.key === "dark" ? "midnight" : "aurora");
               if (Platform.OS === "web") {
     return (
-      <ProfileWeb
-        achievementsRaw={dbAchievements}
-        blockedUsers={blockedUsers}
-        loadingBlocked={loadingBlocked}
-        pushNotifs={pushNotifs}
-        setPushNotifs={setPushNotifs}
-        newPassword={newPassword}
-        confirmPassword={confirmPassword}
-        isUpdatingPassword={isUpdatingPassword}
-        setNewPassword={setNewPassword}
-        setConfirmPassword={setConfirmPassword}
-        handleUpdatePassword={handleUpdatePassword}
-        handleUnblock={handleUnblock}
-        handleLogout={handleLogout}
-      />
+      <>
+        <ProfileWeb
+          achievementsRaw={dbAchievements}
+          blockedUsers={blockedUsers}
+          loadingBlocked={loadingBlocked}
+          pushNotifs={pushNotifs}
+          setPushNotifs={setPushNotifs}
+          newPassword={newPassword}
+          confirmPassword={confirmPassword}
+          isUpdatingPassword={isUpdatingPassword}
+          setNewPassword={setNewPassword}
+          setConfirmPassword={setConfirmPassword}
+          handleUpdatePassword={handleUpdatePassword}
+          handleUnblock={handleUnblock}
+          handleLogout={handleLogout}
+        />
+        <ConfirmDialog
+          open={logoutConfirmOpen}
+          onOpenChange={setLogoutConfirmOpen}
+          title="Log out of EduSync?"
+          description="Your local session and cached study view for this account will be cleared."
+          confirmLabel="Log out"
+          onConfirm={async () => {
+            setLogoutConfirmOpen(false);
+            await supabase.auth.signOut();
+            store.resetStore();
+          }}
+        />
+      </>
     );
   }
 
