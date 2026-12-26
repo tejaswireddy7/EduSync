@@ -48,6 +48,8 @@ export interface DBResource {
   file_name?: string;
   file_type?: string;
   file_content?: string;
+  url?: string;
+  description?: string;
   user_id?: string;
 }
 
@@ -3818,5 +3820,106 @@ export async function saveAssessmentSubmission(
     // Fallback to localStorage entry
   }
   return entry;
+}
+
+// 41. Public Portfolio Helpers (/u/:username)
+export async function upsertPublicPortfolio(
+  userId: string,
+  record: import("./public-portfolio").PublicPortfolioRecord,
+): Promise<void> {
+  const {
+    sanitizePortfolioRecord,
+    savePublicPortfolioLocal,
+    validatePortfolioUsername,
+  } = await import("./public-portfolio");
+
+  const usernameCheck = validatePortfolioUsername(record.username);
+  if (!usernameCheck.valid) {
+    return;
+  }
+
+  const clean = sanitizePortfolioRecord({
+    ...record,
+    user_id: userId,
+    username: usernameCheck.normalized,
+  });
+  savePublicPortfolioLocal(clean);
+
+  try {
+    await supabase.from("public_portfolios").upsert(
+      {
+        user_id: userId,
+        username: clean.username,
+        visibility: clean.visibility || "private",
+        name: clean.name,
+        headline: clean.headline || null,
+        location: clean.location || null,
+        target_role: clean.target_role || null,
+        focus_domain: clean.focus_domain || null,
+        proficiency: clean.proficiency || null,
+        bio: clean.bio || null,
+        open_to_opportunities: Boolean(clean.open_to_opportunities),
+        github_url: clean.github_url || null,
+        linkedin_url: clean.linkedin_url || null,
+        website_url: clean.website_url || null,
+        skills: clean.skills || [],
+        projects: clean.projects || [],
+        badges: clean.badges || [],
+        show_scores: Boolean(clean.show_scores),
+        xp: Number(clean.xp || 0),
+        streak: Number(clean.streak || 0),
+        courses_completed: Number(clean.courses_completed || 0),
+        assessments_passed: clean.show_scores ? clean.assessments_passed : null,
+        career_fit_score: clean.show_scores ? clean.career_fit_score : null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" },
+    );
+  } catch {
+    // Non-blocking until public_portfolios SQL migration is applied
+  }
+}
+
+export async function fetchPublicPortfolioByUsername(
+  username: string,
+): Promise<import("./public-portfolio").PublicPortfolioRecord | null> {
+  const handle = username.trim().toLowerCase();
+  if (!handle) return null;
+  try {
+    const { sanitizePortfolioRecord } = await import("./public-portfolio");
+    const { data, error } = await supabase
+      .from("public_portfolios")
+      .select(
+        "username, user_id, visibility, name, headline, location, target_role, focus_domain, proficiency, bio, open_to_opportunities, github_url, linkedin_url, website_url, skills, projects, badges, show_scores, xp, streak, courses_completed, assessments_passed, career_fit_score, updated_at",
+      )
+      .eq("username", handle)
+      .maybeSingle();
+    if (!error && data) {
+      return sanitizePortfolioRecord(data as import("./public-portfolio").PublicPortfolioRecord);
+    }
+  } catch {
+    // Fallback handled by caller via loadPublicPortfolioLocal
+  }
+  return null;
+}
+
+export async function checkAcceptedPeerConnection(
+  viewerUserId: string,
+  ownerUserId: string,
+): Promise<boolean> {
+  if (!viewerUserId || !ownerUserId || viewerUserId === ownerUserId) return false;
+  try {
+    const { data, error } = await supabase
+      .from("peer_connections")
+      .select("id")
+      .eq("status", "accepted")
+      .or(
+        `and(sender_id.eq.${viewerUserId},receiver_id.eq.${ownerUserId}),and(sender_id.eq.${ownerUserId},receiver_id.eq.${viewerUserId})`,
+      )
+      .limit(1);
+    return !error && Array.isArray(data) && data.length > 0;
+  } catch {
+    return false;
+  }
 }
 

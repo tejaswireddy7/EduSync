@@ -12,9 +12,12 @@ import { toast } from "../components/ui/toast";
 import {
   CareerFitDetails,
   clampXp,
+  computeAssessmentRetakeXpDelta,
   computeCareerFitScore,
+  computeCourseCompletionDelta,
   computeLatePenalty,
   computeScaledAssessmentXp,
+  normalizeCourseLedgerRef,
   parseDeadlineWithYear,
   preserveProgressOnAuthTransition,
   XpTransaction,
@@ -43,6 +46,7 @@ import {
   saveDBRecommendations,
   fetchXpTransactions,
   recordXpTransaction,
+  fetchAssessmentSubmissions,
 } from "./supabase-db";
 
 function parseDeadline(deadline: string): Date | null {
@@ -1367,6 +1371,27 @@ export function useDashboardStore() {
       const prevUser = state.user;
       if (!prevUser) return;
 
+      const targetRef = normalizeCourseLedgerRef(courseTitle);
+      const matchedEnrolled = (state.enrolledCourses || []).find(
+        (c) => normalizeCourseLedgerRef(c.title) === targetRef || c.title === courseTitle,
+      );
+      const matchedRec = (state.recommendations?.courses || []).find(
+        (c) => normalizeCourseLedgerRef(c.title) === targetRef || c.title === courseTitle,
+      );
+      const alreadyInLedger = (state.xpTransactions || []).some(
+        (tx) => tx.ref_id === targetRef && Number(tx.delta) > 0,
+      );
+      const alreadyCompleted =
+        matchedEnrolled?.progress === 100 ||
+        matchedRec?.progress === 100 ||
+        alreadyInLedger;
+
+      const { deltaXp, refId } = computeCourseCompletionDelta(
+        alreadyCompleted,
+        courseTitle,
+        100,
+      );
+
       let nextRecs = state.recommendations;
       let nextEnrolled = state.enrolledCourses;
       if (nextRecs && nextRecs.courses) {
@@ -1388,23 +1413,43 @@ export function useDashboardStore() {
       const nextUser = {
         ...prevUser,
         coursesCompleted: completedCount,
-        xp: clampXp((prevUser.xp || 0) + 100),
+        xp: clampXp((prevUser.xp || 0) + deltaXp),
       };
+
+      const optimisticTx: XpTransaction | null =
+        deltaXp > 0
+          ? {
+            id: `local_${refId}`,
+            user_id: prevUser.id || prevUser.email,
+            delta: deltaXp,
+            reason: `Completed course: ${courseTitle}`,
+            ref_id: refId,
+            created_at: new Date().toISOString(),
+          }
+          : null;
 
       updateState({
         user: nextUser,
         recommendations: nextRecs,
         enrolledCourses: nextEnrolled,
+        xpTransactions: optimisticTx
+          ? [optimisticTx, ...state.xpTransactions.filter((t) => t.ref_id !== refId)]
+          : state.xpTransactions,
       });
 
-      if (prevUser.id) {
+      if (prevUser.id && deltaXp > 0) {
         const courseTx = await recordXpTransaction(prevUser.id, {
-          delta: 100,
+          delta: deltaXp,
           reason: `Completed course: ${courseTitle}`,
-          ref_id: `course:${courseTitle.toLowerCase()}`,
+          ref_id: refId,
         });
         if (courseTx) {
-          updateState({ xpTransactions: [courseTx, ...state.xpTransactions] });
+          updateState({
+            xpTransactions: [
+              courseTx,
+              ...state.xpTransactions.filter((t) => t.ref_id !== refId),
+            ],
+          });
         }
       }
 
@@ -1485,7 +1530,64 @@ export function useDashboardStore() {
       const prevUser = state.user;
       const focusDomain = state.surveyAnswers?.focusDomain || "Mobile";
       const proficiency = state.surveyAnswers?.proficiency || "Beginner";
-      const xpEarned = computeScaledAssessmentXp(800, scorePct);
+
+      const sessionData = await supabase.auth
+        .getSession()
+        .catch(() => ({ data: { session: null } }));
+      const sessionUser = sessionData.data.session?.user ?? null;
+      const sessionUserId = sessionUser?.id || prevUser?.id || null;
+
+      // Compute prior best XP & score for idempotent, delta-only retake awards
+      const priorAwardTxs = (state.xpTransactions || []).filter(
+        (tx) =>
+          (tx.ref_id === `assessment:${id}` ||
+            tx.ref_id?.startsWith(`assessment:${id}:delta:`)) &&
+          Number(tx.delta) > 0,
+      );
+      let existingBestXpAwarded = priorAwardTxs.reduce(
+        (sum, tx) => sum + Number(tx.delta || 0),
+        0,
+      );
+      const alreadyAwardedBaseRef = (state.xpTransactions || []).some(
+        (tx) => tx.ref_id === `assessment:${id}`,
+      );
+      let existingBestScorePct: number | null = null;
+
+      if (sessionUserId) {
+        try {
+          const priorSubs = await fetchAssessmentSubmissions(sessionUserId, id);
+          const nowMs = Date.now();
+          const olderSubs = priorSubs.filter(
+            (s) => nowMs - Date.parse(s.created_at) > 5000,
+          );
+          if (olderSubs.length > 0) {
+            existingBestScorePct = Math.max(
+              ...olderSubs.map((s) =>
+                s.max_score > 0 ? Math.round((s.score / s.max_score) * 100) : 0,
+              ),
+            );
+            const olderMaxXp = olderSubs.reduce(
+              (mx, s) => Math.max(mx, Number(s.xp_awarded || 0)),
+              0,
+            );
+            if (olderMaxXp > existingBestXpAwarded && existingBestXpAwarded === 0) {
+              existingBestXpAwarded = olderMaxXp;
+            }
+          }
+        } catch {
+          // Fallback to ledger-tracked XP above
+        }
+      }
+
+      const { deltaXp: xpEarned, refId: assessmentLedgerRef } =
+        computeAssessmentRetakeXpDelta({
+          assessmentId: id,
+          baseReward: 800,
+          newScorePct: scorePct,
+          existingBestScorePct,
+          existingBestXpAwarded,
+          alreadyAwardedBaseRef,
+        });
 
       let nextCareerFitScore = prevUser?.careerFitScore || 0;
       let nextCareerFitDetails = state.careerFitDetails;
@@ -1529,25 +1631,45 @@ export function useDashboardStore() {
         }
         : null;
 
+      const optimisticTx: XpTransaction | null =
+        xpEarned > 0
+          ? {
+            id: `local_${assessmentLedgerRef}`,
+            user_id: sessionUserId || prevUser?.email || "",
+            delta: xpEarned,
+            reason: `Completed assessment${typeof scorePct === "number" ? ` (${Math.round(scorePct)}%)` : ""}`,
+            ref_id: assessmentLedgerRef,
+            created_at: new Date().toISOString(),
+          }
+          : null;
+
       updateState({
         submittedAssessmentId: id,
         user: nextUser,
         careerFitDetails: nextCareerFitDetails,
+        xpTransactions: optimisticTx
+          ? [optimisticTx, ...state.xpTransactions.filter((t) => t.ref_id !== assessmentLedgerRef)]
+          : state.xpTransactions,
       });
 
       if (nextUser) {
         try {
-          const sessionData = await supabase.auth.getSession();
-          const session = sessionData.data.session;
-          if (session && session.user) {
-            const userId = session.user.id;
-            const assTx = await recordXpTransaction(userId, {
-              delta: xpEarned,
-              reason: `Completed assessment${typeof scorePct === "number" ? ` (${Math.round(scorePct)}%)` : ""}`,
-              ref_id: `assessment:${id}:${Date.now()}`,
-            });
-            if (assTx) {
-              updateState({ xpTransactions: [assTx, ...state.xpTransactions] });
+          if (sessionUser) {
+            const userId = sessionUser.id;
+            if (xpEarned > 0) {
+              const assTx = await recordXpTransaction(userId, {
+                delta: xpEarned,
+                reason: `Completed assessment${typeof scorePct === "number" ? ` (${Math.round(scorePct)}%)` : ""}`,
+                ref_id: assessmentLedgerRef,
+              });
+              if (assTx) {
+                updateState({
+                  xpTransactions: [
+                    assTx,
+                    ...state.xpTransactions.filter((t) => t.ref_id !== assessmentLedgerRef),
+                  ],
+                });
+              }
             }
             if (typeof window !== "undefined" && window.localStorage) {
               const saved = window.localStorage.getItem(`user_profile_${userId}`);
@@ -1558,7 +1680,7 @@ export function useDashboardStore() {
               window.localStorage.setItem(`user_profile_${userId}`, JSON.stringify(profile));
             }
 
-            await saveDBProfile(session.user.id, {
+            await saveDBProfile(userId, {
               name: nextUser.name,
               email: nextUser.email,
               focusDomain: state.surveyAnswers?.focusDomain || "Mobile",
@@ -1572,7 +1694,7 @@ export function useDashboardStore() {
 
             // Update next assessment in store recommendations directly
             const nextAssessmentTitle = await getNextAssessmentTitle(
-              session.user.id,
+              userId,
               focusDomain,
               proficiency,
             );

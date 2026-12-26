@@ -70,6 +70,7 @@ export interface AssessmentsHubWebProps {
   focusDomain: string;
   onUpdateAssessment: (id: string, patch: Partial<RawAssessment>) => Promise<void>;
   onRefresh: () => Promise<void>;
+  onFlowOpenChange?: (open: boolean) => void;
 }
 
 const FALLBACK_WARMUP_QUESTIONS: AssessmentQuestion[] = [
@@ -151,6 +152,7 @@ export function AssessmentsHubWeb({
   focusDomain,
   onUpdateAssessment,
   onRefresh,
+  onFlowOpenChange,
 }: AssessmentsHubWebProps) {
   const navigate = useNavigate();
   const { prefersReducedMotion } = usePreferences();
@@ -193,6 +195,15 @@ export function AssessmentsHubWeb({
     practiceMode: false,
     isQuickPractice: false,
   });
+
+  useEffect(() => {
+    onFlowOpenChange?.(flowState.open);
+    return () => {
+      if (flowState.open) {
+        onFlowOpenChange?.(false);
+      }
+    };
+  }, [flowState.open, onFlowOpenChange]);
 
   const [extensionModalTarget, setExtensionModalTarget] = useState<EnrichedAssessment | null>(null);
   const [reminderModalTarget, setReminderModalTarget] = useState<EnrichedAssessment | null>(null);

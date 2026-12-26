@@ -24,6 +24,11 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button, type ButtonStatus } from "@/components/ui/button";
 import {
+  isValidOptionalHttpsUrl,
+  sanitizeHttpsUrl,
+  validatePortfolioUsername,
+} from "@/lib/public-portfolio";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -263,37 +268,39 @@ export function EditProfileDrawer({
     setSaveStatus("idle");
   }, [ext, open]);
 
-  const validateUrl = (val: string) =>
-    !val.trim() || /^https?:\/\/.+/i.test(val.trim());
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const usernameCheck = validatePortfolioUsername(username);
+    if (!usernameCheck.valid) {
+      setError(usernameCheck.error || "Invalid username.");
+      return;
+    }
     if (!headline.trim()) {
       setError("Please add a short headline.");
       return;
     }
-    if (!validateUrl(github) || !validateUrl(linkedin) || !validateUrl(website)) {
-      setError("Links must start with https:// or http://");
+    if (
+      !isValidOptionalHttpsUrl(github) ||
+      !isValidOptionalHttpsUrl(linkedin) ||
+      !isValidOptionalHttpsUrl(website)
+    ) {
+      setError("Links must start with https:// (for example https://github.com/name)");
       return;
     }
 
     setSaveStatus("loading");
     window.setTimeout(() => {
       onSave({
-        username:
-          username
-            .trim()
-            .toLowerCase()
-            .replace(/[^a-z0-9-]/g, "-") || ext.username,
+        username: usernameCheck.normalized,
         headline: headline.trim(),
         location: location.trim(),
         targetRole: targetRole.trim(),
         bio: bio.trim(),
         openToOpportunities: openToWork,
         links: {
-          github: github.trim() || undefined,
-          linkedin: linkedin.trim() || undefined,
-          website: website.trim() || undefined,
+          github: sanitizeHttpsUrl(github) || undefined,
+          linkedin: sanitizeHttpsUrl(linkedin) || undefined,
+          website: sanitizeHttpsUrl(website) || undefined,
         },
       });
       setSaveStatus("success");

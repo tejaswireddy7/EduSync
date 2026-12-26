@@ -18,6 +18,7 @@ import {
 } from "react-bootstrap-icons";
 import { SPRING_TOKENS } from "@/lib/motion";
 import { usePreferences } from "@/lib/preferences";
+import { sanitizeHttpsUrl } from "@/lib/public-portfolio";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -384,11 +385,11 @@ export function ProfileHero({
 
         {/* LINKS ROW (Github, Linkedin, Globe, Contact — never raw email!) */}
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/70 pt-4">
-          {ext.links.github ? (
+          {sanitizeHttpsUrl(ext.links.github) ? (
             <a
-              href={ext.links.github}
+              href={sanitizeHttpsUrl(ext.links.github)!}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex h-10 sm:h-9 items-center gap-1.5 rounded-xl border border-border bg-surface-2/70 px-3 text-xs font-semibold text-text hover:border-primary/40 hover:text-primary transition-colors"
             >
               <Github className="h-3.5 w-3.5" aria-hidden="true" />
@@ -407,11 +408,11 @@ export function ProfileHero({
             )
           )}
 
-          {ext.links.linkedin ? (
+          {sanitizeHttpsUrl(ext.links.linkedin) ? (
             <a
-              href={ext.links.linkedin}
+              href={sanitizeHttpsUrl(ext.links.linkedin)!}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex h-10 sm:h-9 items-center gap-1.5 rounded-xl border border-border bg-surface-2/70 px-3 text-xs font-semibold text-text hover:border-primary/40 hover:text-primary transition-colors"
             >
               <Linkedin className="h-3.5 w-3.5" aria-hidden="true" />
@@ -430,11 +431,11 @@ export function ProfileHero({
             )
           )}
 
-          {ext.links.website ? (
+          {sanitizeHttpsUrl(ext.links.website) ? (
             <a
-              href={ext.links.website}
+              href={sanitizeHttpsUrl(ext.links.website)!}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex h-10 sm:h-9 items-center gap-1.5 rounded-xl border border-border bg-surface-2/70 px-3 text-xs font-semibold text-text hover:border-primary/40 hover:text-primary transition-colors"
             >
               <Globe className="h-3.5 w-3.5" aria-hidden="true" />

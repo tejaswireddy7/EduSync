@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import {
   Bar,
   BarChart,
@@ -171,6 +171,21 @@ export function AssessmentFlowModal({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [liveAnnouncement, setLiveAnnouncement] = useState("");
   const announcedMilestones = useRef<{ half: boolean; low: boolean }>({ half: false, low: false });
+  const modalScrollRef = useRef<HTMLDivElement>(null);
+  const questionHeadingRef = useRef<HTMLHeadingElement>(null);
+  const [forceQuestionVisible, setForceQuestionVisible] = useState(false);
+
+  // Reset scroll to the real container on open, stage change, review toggle, and every question change.
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (modalScrollRef.current) {
+      modalScrollRef.current.scrollTop = 0;
+      modalScrollRef.current.scrollTo?.({ top: 0, behavior: "instant" as ScrollBehavior });
+    }
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    }
+  }, [open, stage, currentIdx, showReviewScreen, assessment?.id]);
 
   // Reset state whenever opened for a different assessment or initialStage
   useEffect(() => {
@@ -211,7 +226,9 @@ export function AssessmentFlowModal({
       return;
     }
     const timer = window.setTimeout(() => setCountdown((c) => (c !== null ? c - 1 : null)), 650);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [countdown]);
 
   // Active quiz timer
@@ -239,6 +256,25 @@ export function AssessmentFlowModal({
   const questions: AssessmentQuestion[] = assessment?.questions || [];
   const hasQuizQuestions = questions.length > 0 && !assessment?.isProjectSubmission;
   const activeQuestion = questions[currentIdx];
+
+  // Move focus cleanly to the question heading & ensure visibility failsafe after 400ms
+  useEffect(() => {
+    if (!open || stage !== "quiz" || showReviewScreen) return;
+    setForceQuestionVisible(false);
+    if (questions.length > 0) {
+      setLiveAnnouncement(`Question ${currentIdx + 1} of ${questions.length}`);
+    }
+    const focusTimer = window.setTimeout(() => {
+      questionHeadingRef.current?.focus({ preventScroll: true });
+    }, 30);
+    const failSafeTimer = window.setTimeout(() => {
+      setForceQuestionVisible(true);
+    }, 400);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.clearTimeout(failSafeTimer);
+    };
+  }, [open, stage, showReviewScreen, currentIdx, questions.length]);
 
   const handleSelectOption = useCallback(
     (optIdx: number) => {
@@ -483,6 +519,7 @@ export function AssessmentFlowModal({
 
   return (
     <div
+      ref={modalScrollRef}
       className="fixed inset-0 z-50 flex flex-col bg-background text-text overflow-y-auto"
       role="dialog"
       aria-modal="true"
@@ -567,7 +604,7 @@ export function AssessmentFlowModal({
         {/* STAGE 1: ASSESSMENT LOBBY (Step 5) */}
         {/* ================================================================ */}
         {stage === "lobby" && (
-          <div className="my-auto space-y-6">
+          <div className="space-y-6">
             <div className="rounded-[24px] border border-border bg-surface p-6 sm:p-8 shadow-sm space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -815,32 +852,34 @@ export function AssessmentFlowModal({
                   </div>
                 </div>
 
-                {/* Animated Question Viewport */}
-                <AnimatePresence mode="wait" custom={direction}>
-                  <motion.div
-                    key={currentIdx}
-                    custom={direction}
-                    initial={
-                      prefersReducedMotion
-                        ? { opacity: 0 }
-                        : { opacity: 0, x: direction * 28 }
-                    }
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={
-                      prefersReducedMotion
-                        ? { opacity: 0 }
-                        : { opacity: 0, x: -direction * 28 }
-                    }
-                    transition={SPRING_TOKENS.smooth}
-                    className="rounded-[24px] border border-border bg-surface p-5 sm:p-7 shadow-sm space-y-5"
-                  >
+                {/* Animated Question Viewport (visible-start transition, zero AnimatePresence wait lock) */}
+                <motion.div
+                  key={currentIdx}
+                  initial={
+                    prefersReducedMotion
+                      ? { opacity: 0.9 }
+                      : { opacity: 0.65, x: direction * 18 }
+                  }
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={prefersReducedMotion ? { duration: 0 } : SPRING_TOKENS.smooth}
+                  style={
+                    forceQuestionVisible || prefersReducedMotion
+                      ? { opacity: 1, transform: "none" }
+                      : undefined
+                  }
+                  className="rounded-[24px] border border-border bg-surface p-5 sm:p-7 shadow-sm space-y-5"
+                >
                     {(() => {
                       const { text, snippet } = splitQuestionPrompt(activeQuestion.question);
                       const code = activeQuestion.codeSnippet || snippet;
                       return (
                         <>
                           <div className="flex items-start justify-between gap-3">
-                            <h2 className="font-display text-lg sm:text-xl font-bold text-text leading-snug">
+                            <h2
+                              ref={questionHeadingRef}
+                              tabIndex={-1}
+                              className="font-display text-lg sm:text-xl font-bold text-text leading-snug outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-lg"
+                            >
                               {text}
                             </h2>
                             <Button
@@ -938,7 +977,6 @@ export function AssessmentFlowModal({
                       <kbd className="rounded border border-border px-1">Enter</kbd> to navigate.
                     </p>
                   </motion.div>
-                </AnimatePresence>
 
                 {/* Navigation Footer */}
                 <div className="flex items-center justify-between gap-3">

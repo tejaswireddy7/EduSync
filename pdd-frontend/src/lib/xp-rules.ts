@@ -427,3 +427,71 @@ export function recomputeUserXpFromRecords(input: {
   };
 }
 
+export function normalizeCourseLedgerRef(courseTitle: string): string {
+  const slug = courseTitle
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `course:${slug || "unknown"}`;
+}
+
+/**
+ * Course completion XP is awarded once per course (returns 0 if already completed).
+ */
+export function computeCourseCompletionDelta(
+  alreadyCompleted: boolean,
+  courseTitle: string,
+  xpAmount: number = 100,
+): { deltaXp: number; refId: string } {
+  const refId = normalizeCourseLedgerRef(courseTitle);
+  if (alreadyCompleted) {
+    return { deltaXp: 0, refId };
+  }
+  return { deltaXp: Math.max(0, Math.round(xpAmount)), refId };
+}
+
+/**
+ * Assessment XP is earned once per assessment; retakes award ONLY the positive delta
+ * when the new score produces higher scaled XP than the previous best attempt.
+ */
+export function computeAssessmentRetakeXpDelta(input: {
+  assessmentId: string;
+  baseReward?: number;
+  newScorePct?: number | null;
+  existingBestScorePct?: number | null;
+  existingBestXpAwarded?: number | null;
+  alreadyAwardedBaseRef?: boolean;
+}): { deltaXp: number; newTotalForAssessment: number; refId: string } {
+  const baseReward = input.baseReward ?? 800;
+  const candidateXp = computeScaledAssessmentXp(baseReward, input.newScorePct);
+
+  const prevFromXp =
+    typeof input.existingBestXpAwarded === "number" && Number.isFinite(input.existingBestXpAwarded)
+      ? Math.max(0, Math.round(input.existingBestXpAwarded))
+      : 0;
+  const prevFromPct =
+    typeof input.existingBestScorePct === "number" && Number.isFinite(input.existingBestScorePct)
+      ? computeScaledAssessmentXp(baseReward, input.existingBestScorePct)
+      : 0;
+
+  const prevBestXp = Math.max(prevFromXp, prevFromPct);
+
+  if (prevBestXp === 0 && !input.alreadyAwardedBaseRef) {
+    return {
+      deltaXp: candidateXp,
+      newTotalForAssessment: candidateXp,
+      refId: `assessment:${input.assessmentId}`,
+    };
+  }
+
+  const deltaXp = Math.max(0, candidateXp - prevBestXp);
+  const effectivePrev = Math.max(prevBestXp, deltaXp === 0 ? candidateXp : prevBestXp);
+
+  return {
+    deltaXp,
+    newTotalForAssessment: Math.max(effectivePrev, candidateXp),
+    refId: `assessment:${input.assessmentId}:delta:${effectivePrev}:${candidateXp}`,
+  };
+}
+
