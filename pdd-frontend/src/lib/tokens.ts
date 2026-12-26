@@ -10,11 +10,16 @@ export interface ThemeColorTokens {
   background: string;
   surface: string;
   surface2: string;
+  surfacePaper: string;
+  paperDot: string;
   border: string;
   text: string;
   textMuted: string;
   primary: string;
   primaryForeground: string;
+  authPrimary: string;
+  authPrimaryForeground: string;
+  authHighlight: string;
   accent: string;
   accentForeground: string;
   success: string;
@@ -56,11 +61,16 @@ export const THEMES: Record<ThemeId, ThemeDefinition> = {
       background: "#f8fafc",
       surface: "#ffffff",
       surface2: "#f1f5f9",
+      surfacePaper: "#f7f4eb",
+      paperDot: "rgba(15, 23, 42, 0.08)",
       border: "#e2e8f0",
       text: "#0f172a",
       textMuted: "#64748b",
       primary: "#4f46e5",
       primaryForeground: "#ffffff",
+      authPrimary: "#0f766e",
+      authPrimaryForeground: "#ffffff",
+      authHighlight: "#fde047",
       accent: "#7c3aed",
       accentForeground: "#ffffff",
       success: "#10b981",
@@ -87,11 +97,16 @@ export const THEMES: Record<ThemeId, ThemeDefinition> = {
       background: "#070b14",
       surface: "#0f172a",
       surface2: "#172033",
+      surfacePaper: "#0a1220",
+      paperDot: "transparent",
       border: "#1e293b",
       text: "#f8fafc",
       textMuted: "#94a3b8",
       primary: "#38bdf8",
       primaryForeground: "#061325",
+      authPrimary: "#14b8a6",
+      authPrimaryForeground: "#04211e",
+      authHighlight: "#facc15",
       accent: "#22d3ee",
       accentForeground: "#061325",
       success: "#34d399",
@@ -118,11 +133,16 @@ export const THEMES: Record<ThemeId, ThemeDefinition> = {
       background: "#fffaf5",
       surface: "#ffffff",
       surface2: "#fef2e6",
+      surfacePaper: "#fbf2e6",
+      paperDot: "rgba(124, 45, 18, 0.09)",
       border: "#f3dfd0",
       text: "#1f1610",
       textMuted: "#786152",
       primary: "#ea580c",
       primaryForeground: "#ffffff",
+      authPrimary: "#c2410c",
+      authPrimaryForeground: "#ffffff",
+      authHighlight: "#fde047",
       accent: "#f43f5e",
       accentForeground: "#ffffff",
       success: "#16a34a",
@@ -149,11 +169,16 @@ export const THEMES: Record<ThemeId, ThemeDefinition> = {
       background: "#eef4f0",
       surface: "#f7fbf8",
       surface2: "#e2ece6",
+      surfacePaper: "#e6efe9",
+      paperDot: "rgba(25, 42, 34, 0.08)",
       border: "#cde0d5",
       text: "#192a22",
       textMuted: "#4e675a",
       primary: "#2d6a4f",
       primaryForeground: "#ffffff",
+      authPrimary: "#1b4332",
+      authPrimaryForeground: "#ffffff",
+      authHighlight: "#eab308",
       accent: "#40916c",
       accentForeground: "#ffffff",
       success: "#2d6a4f",
@@ -181,11 +206,16 @@ export const THEMES: Record<ThemeId, ThemeDefinition> = {
       background: "#000000",
       surface: "#0a0a0a",
       surface2: "#171717",
+      surfacePaper: "#000000",
+      paperDot: "transparent",
       border: "#d4d4d8",
       text: "#ffffff",
       textMuted: "#e4e4e7",
       primary: "#fde047",
       primaryForeground: "#000000",
+      authPrimary: "#fde047",
+      authPrimaryForeground: "#000000",
+      authHighlight: "#38bdf8",
       accent: "#38bdf8",
       accentForeground: "#000000",
       success: "#4ade80",
@@ -216,6 +246,7 @@ export const TYPOGRAPHY_SCALE = {
   fontFamily: {
     display: "Plus Jakarta Sans",
     body: "Inter",
+    serif: "Fraunces",
   },
   scale: {
     display: { fontSize: 36, lineHeight: 1.15, letterSpacing: -0.03, fontWeight: "800" as const },

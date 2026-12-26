@@ -5,6 +5,7 @@ import {
   DEFAULT_SIGNUP_WIZARD_STATE,
   evaluatePasswordStrength,
   getAuthRedirectUrl,
+  getTimeOfDayGreeting,
   loadSignupWizardState,
   mapAuthError,
   persistInitialOnboardingGoal,
@@ -174,5 +175,12 @@ describe("Redirect URLs, post-login goals, and signup wizard persistence", () =>
     } finally {
       (globalThis as any).window = origWindow;
     }
+  });
+
+  it("returns static time-of-day greetings cleanly across hours", () => {
+    assert.match(getTimeOfDayGreeting(9), /Good morning/);
+    assert.match(getTimeOfDayGreeting(14), /Good afternoon/);
+    assert.match(getTimeOfDayGreeting(19), /Good evening/);
+    assert.match(getTimeOfDayGreeting(2), /Quiet hours/);
   });
 });

@@ -271,3 +271,19 @@ export function persistInitialOnboardingGoal(
     window.localStorage.setItem(`survey_completed_${email}`, "true");
   } catch {}
 }
+
+/**
+ * Returns a calm, static greeting based on local hour of day.
+ */
+export function getTimeOfDayGreeting(hour: number = new Date().getHours()): string {
+  if (hour >= 5 && hour < 12) {
+    return "Good morning. Ready for 20 focused minutes?";
+  }
+  if (hour >= 12 && hour < 17) {
+    return "Good afternoon. Pick up one skill and build momentum.";
+  }
+  if (hour >= 17 && hour < 22) {
+    return "Good evening. Ready for 20 focused minutes?";
+  }
+  return "Quiet hours. One short lesson beats zero.";
+}
