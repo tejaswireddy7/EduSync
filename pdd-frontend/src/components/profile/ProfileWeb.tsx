@@ -7,7 +7,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
-import { SurveyModal } from "@/components/skillora/SurveyModal";
 import { ProfileHero } from "./ProfileHero";
 import {
   AddProjectModal,
@@ -432,11 +431,7 @@ export function ProfileWeb({
                   onUpdatePassword={handleUpdatePassword}
                   onUnblock={handleUnblock}
                   onRetakeSurvey={() => {
-                    store.triggerManualSurvey();
-                    toast.success("Onboarding survey queued", {
-                      description: "Open Dashboard to reconfigure your pathway.",
-                    });
-                    navigate({ to: "/" });
+                    navigate({ to: "/onboarding", search: { retake: "1" } });
                   }}
                   onUpdateExt={updateExt}
                   onExportData={handleExportData}
@@ -500,8 +495,6 @@ export function ProfileWeb({
         open={Boolean(selectedBadge)}
         onOpenChange={(o) => !o && setSelectedBadge(null)}
       />
-
-      <SurveyModal visible={!store.surveyCompleted} isResurvey={true} />
     </div>
   );
 }

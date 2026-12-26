@@ -269,6 +269,7 @@ export function persistInitialOnboardingGoal(
       }),
     );
     window.localStorage.setItem(`survey_completed_${email}`, "true");
+    window.localStorage.setItem(`edusync_needs_onboarding_${email}`, "true");
   } catch {}
 }
 

@@ -14,6 +14,7 @@ import { Route as AssessmentsRouteImport } from './routes/assessments'
 import { Route as ChatRouteImport } from './routes/chat'
 import { Route as CourseLearnRouteImport } from './routes/course-learn'
 import { Route as EvaluationRouteImport } from './routes/evaluation'
+import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ResourcesRouteImport } from './routes/resources'
 
@@ -42,6 +43,11 @@ const EvaluationRoute = EvaluationRouteImport.update({
   path: '/evaluation',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OnboardingRoute = OnboardingRouteImport.update({
+  id: '/onboarding',
+  path: '/onboarding',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProfileRoute = ProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -59,6 +65,7 @@ export interface FileRoutesByFullPath {
   '/chat': typeof ChatRoute
   '/course-learn': typeof CourseLearnRoute
   '/evaluation': typeof EvaluationRoute
+  '/onboarding': typeof OnboardingRoute
   '/profile': typeof ProfileRoute
   '/resources': typeof ResourcesRoute
 }
@@ -68,6 +75,7 @@ export interface FileRoutesByTo {
   '/chat': typeof ChatRoute
   '/course-learn': typeof CourseLearnRoute
   '/evaluation': typeof EvaluationRoute
+  '/onboarding': typeof OnboardingRoute
   '/profile': typeof ProfileRoute
   '/resources': typeof ResourcesRoute
 }
@@ -78,6 +86,7 @@ export interface FileRoutesById {
   '/chat': typeof ChatRoute
   '/course-learn': typeof CourseLearnRoute
   '/evaluation': typeof EvaluationRoute
+  '/onboarding': typeof OnboardingRoute
   '/profile': typeof ProfileRoute
   '/resources': typeof ResourcesRoute
 }
@@ -89,6 +98,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/course-learn'
     | '/evaluation'
+    | '/onboarding'
     | '/profile'
     | '/resources'
   fileRoutesByTo: FileRoutesByTo
@@ -98,6 +108,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/course-learn'
     | '/evaluation'
+    | '/onboarding'
     | '/profile'
     | '/resources'
   id:
@@ -107,6 +118,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/course-learn'
     | '/evaluation'
+    | '/onboarding'
     | '/profile'
     | '/resources'
   fileRoutesById: FileRoutesById
@@ -117,6 +129,7 @@ export interface RootRouteChildren {
   ChatRoute: typeof ChatRoute
   CourseLearnRoute: typeof CourseLearnRoute
   EvaluationRoute: typeof EvaluationRoute
+  OnboardingRoute: typeof OnboardingRoute
   ProfileRoute: typeof ProfileRoute
   ResourcesRoute: typeof ResourcesRoute
 }
@@ -158,6 +171,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EvaluationRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/onboarding': {
+      id: '/onboarding'
+      path: '/onboarding'
+      fullPath: '/onboarding'
+      preLoaderRoute: typeof OnboardingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/profile': {
       id: '/profile'
       path: '/profile'
@@ -181,6 +201,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRoute,
   CourseLearnRoute: CourseLearnRoute,
   EvaluationRoute: EvaluationRoute,
+  OnboardingRoute: OnboardingRoute,
   ProfileRoute: ProfileRoute,
   ResourcesRoute: ResourcesRoute,
 }

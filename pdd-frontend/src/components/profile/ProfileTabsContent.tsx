@@ -66,6 +66,9 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
+import { useDashboardStore } from "@/lib/store";
+import { loadLearningPlanLocal, loadOnboardingDraft } from "@/lib/onboarding-storage";
+import { deleteAllOnboardingDataWithRemote } from "@/lib/onboarding-sync";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChartReveal, SegmentedControl, StaggerItem, StaggerList } from "@/components/motion";
 import { BadgeIcon, RARITY_STYLES } from "./ProfileModals";
@@ -1224,6 +1227,9 @@ export function ProfileSettingsTab({
 }) {
   const { theme, themes, setTheme } = useTheme();
   const prefs = usePreferences();
+  const store = useDashboardStore();
+  const savedDraft = loadOnboardingDraft(store.user?.id);
+  const savedPlan = loadLearningPlanLocal(store.user?.id);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deletePhrase, setDeletePhrase] = useState("");
 
@@ -1250,10 +1256,42 @@ export function ProfileSettingsTab({
           </div>
         </div>
 
-        <Button variant="outline" onClick={onRetakeSurvey} className="rounded-xl gap-2">
-          <ArrowRepeat className="h-4 w-4" />
-          <span>Retake Learning Pathway Survey</span>
-        </Button>
+        {(savedDraft.targetRole || savedPlan) && (
+          <div className="space-y-1.5 rounded-xl border border-border bg-surface-2/40 p-3.5 text-xs">
+            <p className="font-bold text-text">Saved Pathway &amp; Plan</p>
+            {savedPlan ? (
+              <p className="text-text-muted">
+                {savedPlan.targetRole} · {savedPlan.hoursPerWeek} hrs/wk · {savedPlan.items.length} courses ({savedPlan.status})
+              </p>
+            ) : (
+              <p className="text-text-muted">
+                {savedDraft.targetRole} · {savedDraft.hoursPerWeek} hrs/wk (draft saved)
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={onRetakeSurvey} className="rounded-xl gap-2">
+            <ArrowRepeat className="h-4 w-4" />
+            <span>Retake Learning Pathway Survey</span>
+          </Button>
+          {(savedDraft.targetRole || savedPlan) && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={async () => {
+                await deleteAllOnboardingDataWithRemote(store.user?.id, userEmail);
+                toast.success("Survey data deleted");
+              }}
+              className="rounded-xl text-xs text-danger hover:bg-danger/10 gap-1"
+            >
+              <Trash className="h-3.5 w-3.5" />
+              <span>Delete survey data</span>
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Privacy & Notifications */}

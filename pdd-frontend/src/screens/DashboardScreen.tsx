@@ -16,6 +16,7 @@ import { CareerPanel } from "../components/skillora/CareerPanel";
 import { SideRail } from "../components/skillora/SideRail";
 import { ResourceHub } from "../components/skillora/ResourceHub";
 import { SurveyModal } from "../components/skillora/SurveyModal";
+import { DashboardPlanCard } from "../components/onboarding/DashboardPlanCard";
 import { useDashboardStore, themeColors, normalizeThemeId } from "../lib/store";
 
 export default function DashboardScreen() {
@@ -93,6 +94,7 @@ export default function DashboardScreen() {
         >
           <Header />
           <StatCards />
+          {Platform.OS === "web" && <DashboardPlanCard />}
           <ContinueLearning />
           <CareerPanel />
           <SideRail />
@@ -101,11 +103,10 @@ export default function DashboardScreen() {
         </ScrollView>
       )}
 
-      {/* ========================================================================= */}
-      {/* DUAL SURVEILLANCE OVERLAYS                                                */}
-      {/* ========================================================================= */}
-      {/* Modal 1: Onboarding Survey (First login) */}
-      <SurveyModal visible={!store.isLoadingProfile && !store.surveyCompleted} isResurvey={false} />
+      {/* Native-only fallback survey modal; Web uses dedicated /onboarding route */}
+      {Platform.OS !== "web" && (
+        <SurveyModal visible={!store.isLoadingProfile && !store.surveyCompleted} isResurvey={false} />
+      )}
     </View>
   );
 }

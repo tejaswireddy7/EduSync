@@ -335,6 +335,14 @@ function RootShell() {
     );
   }
 
+  if (location.pathname.startsWith("/onboarding")) {
+    return (
+      <div className="min-h-[100dvh] w-full max-w-full overflow-x-clip bg-background font-sans text-text antialiased">
+        <Outlet />
+      </div>
+    );
+  }
+
   const todayNotifs = notifications.filter((n) => n.group === "Today");
   const earlierNotifs = notifications.filter((n) => n.group === "Earlier");
 
