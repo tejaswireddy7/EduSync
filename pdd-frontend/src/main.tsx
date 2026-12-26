@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { routeTree } from "./routeTree.gen";
+import { RouteErrorComponent, DashboardPendingSkeleton } from "./components/RouteFallbacks";
 import "./styles.css";
 
 if (typeof window !== "undefined") {
@@ -24,6 +25,10 @@ const queryClient = new QueryClient();
 const router = createRouter({
   routeTree,
   context: { queryClient },
+  defaultPendingMs: 150,
+  defaultPendingMinMs: 120,
+  defaultPendingComponent: DashboardPendingSkeleton,
+  defaultErrorComponent: RouteErrorComponent,
 });
 
 // Register the router instance for type safety

@@ -20,6 +20,7 @@ import { supabase } from "../lib/supabase";
 import { fetchDBAssessments, saveAssessmentSubmission, updateDBAssessment } from "../lib/supabase-db";
 import { buildQuizTopicBreakdown } from "../lib/analytics-helpers";
 import { computeScaledAssessmentXp } from "../lib/xp-rules";
+import { withTimeoutAndAbort } from "../lib/route-resilience";
 import { adaptiveApi } from "../lib/api";
 import * as DocumentPicker from "expo-document-picker";
 import { useNavigate } from "@tanstack/react-router";
@@ -168,28 +169,37 @@ export default function AssessmentsScreen() {
   const [active, setActive] = useState<Assessment | null>(() => (Array.isArray(items) && items[0]) || null);
   const [loading, setLoading] = useState(() => !Array.isArray(items) || items.length === 0);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadTimedOut, setLoadTimedOut] = useState(false);
   const scrollViewRef = useRef<ScrollView>(null);
 
   const loadData = async (showLoadingIndicator = false) => {
     if (showLoadingIndicator && items.length === 0) setLoading(true);
+    setLoadTimedOut(false);
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user) {
-        const dbAssessments = await fetchDBAssessments(user.id, focusDomain, userProficiency);
-        if (dbAssessments && dbAssessments.length > 0) {
-          setItems(dbAssessments as any);
-          setActive((prev) => dbAssessments.find((a) => a.id === prev?.id) || dbAssessments[0]);
-          if (typeof window !== "undefined" && window.localStorage) {
+      const dbAssessments = await withTimeoutAndAbort(
+        async () => {
+          const {
+            data: { user },
+          } = await supabase.auth.getUser();
+          if (!user) return null;
+          const fetched = await fetchDBAssessments(user.id, focusDomain, userProficiency);
+          if (fetched && fetched.length > 0 && typeof window !== "undefined" && window.localStorage) {
             window.localStorage.setItem(
               `assessments_${user.id}_${focusDomain}`,
-              JSON.stringify(dbAssessments),
+              JSON.stringify(fetched),
             );
           }
-        }
+          return fetched;
+        },
+        10_000,
+        "Assessments",
+      );
+      if (dbAssessments && dbAssessments.length > 0) {
+        setItems(dbAssessments as any);
+        setActive((prev) => dbAssessments.find((a) => a.id === prev?.id) || dbAssessments[0]);
       }
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.name === "RequestTimeoutError") setLoadTimedOut(true);
       console.warn("Failed to load assessments from Supabase:", err);
     } finally {
       setLoading(false);
@@ -307,6 +317,21 @@ export default function AssessmentsScreen() {
   if ((Platform.OS as string) === "web") {
     const userXp = store.user?.xp || 0;
     const computedLevel = Math.floor(userXp / 5000) + 1;
+    if (loadTimedOut && items.length === 0) {
+      return (
+        <div className="mx-auto flex min-h-[50vh] max-w-md flex-col items-center justify-center p-6 text-center space-y-3">
+          <h1 className="font-display text-xl font-bold text-text">Assessments timed out</h1>
+          <p className="text-xs text-text-muted">The request took more than 10 seconds to respond.</p>
+          <button
+            type="button"
+            onClick={() => void loadData(true)}
+            className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      );
+    }
     return (
       <AssessmentsHubWeb
         rawItems={items as RawAssessment[]}

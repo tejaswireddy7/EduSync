@@ -41,6 +41,7 @@ import {
   fetchDBEvaluation,
 } from "@/lib/supabase-db";
 import { supabase } from "@/lib/supabase";
+import { withTimeoutAndAbort } from "@/lib/route-resilience";
 import {
   computeAttemptDelta,
   DateRangeFilter,
@@ -165,7 +166,11 @@ export function EvaluationHubWeb({ focusDomain, proficiency }: EvaluationHubWebP
         return;
       }
 
-      const dbAssessments = await fetchDBAssessments(uid, focusDomain, proficiency);
+      const dbAssessments = await withTimeoutAndAbort(
+        () => fetchDBAssessments(uid, focusDomain, proficiency),
+        10_000,
+        "Analytics assessments",
+      );
       const submitted = dbAssessments
         .filter((a: any) => a.status === "submitted")
         .map((a: any) => {

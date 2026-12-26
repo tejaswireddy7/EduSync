@@ -1,6 +1,10 @@
-import { createFileRoute } from "@tanstack/react-router";
-import ResourcesScreen from "../screens/ResourcesScreen";
+import { createFileRoute, lazyRouteComponent } from "@tanstack/react-router";
+import { lazyWithRetry } from "../lib/route-resilience";
+import { ResourcesPendingSkeleton, RouteErrorComponent } from "../components/RouteFallbacks";
 
 export const Route = createFileRoute("/resources")({
-  component: ResourcesScreen,
+  component: lazyRouteComponent(() => lazyWithRetry(() => import("../screens/ResourcesScreen"))),
+  pendingComponent: ResourcesPendingSkeleton,
+  pendingMs: 150,
+  errorComponent: RouteErrorComponent,
 });

@@ -22,6 +22,7 @@ import { useDashboardStore, themeColors, normalizeThemeId } from "../lib/store";
 import { ResourcesHubWeb } from "../components/resources/ResourcesHubWeb";
 import type { UploadPayload } from "../components/resources/UploadResourceModal";
 import { fetchDBResources } from "../lib/supabase-db";
+import { withTimeoutAndAbort } from "../lib/route-resilience";
 import { supabase } from "../lib/supabase";
 import { WebView } from "react-native-webview";
 import * as DocumentPicker from "expo-document-picker";
@@ -164,7 +165,7 @@ export default function ResourcesScreen() {
           if (Array.isArray(parsed)) {
             return parsed.filter((x: any) => isValidPublishedResource(x));
           }
-        } catch (e) {}
+        } catch (e) { }
       }
     }
     return [];
@@ -309,10 +310,10 @@ export default function ResourcesScreen() {
         sortBy: "Trending"
       });
 
-      // 2. Fetch User Community Uploads from Supabase
+      // 2. Fetch User Community Uploads from Supabase (10s timeout guarded)
       let dbMapped: Resource[] = [];
       try {
-        const dbRes = await fetchDBResources();
+        const dbRes = await withTimeoutAndAbort(() => fetchDBResources(), 10_000, "Resource Hub");
         dbMapped = dbRes.map((x: any) => ({
           id: x.id,
           title: x.title,
@@ -356,7 +357,7 @@ export default function ResourcesScreen() {
               const cleanedLocal = parsedLocal.filter((x: any) => isValidPublishedResource(x));
               window.localStorage.setItem("uploaded_resources", JSON.stringify(cleanedLocal));
             }
-          } catch {}
+          } catch { }
         }
       }
     } catch (err) {
@@ -988,9 +989,9 @@ export default function ResourcesScreen() {
                           active
                             ? styles.pickerChipActive
                             : {
-                                backgroundColor: isDark ? "#1f2937" : "#f1f5f9",
-                                borderColor: currentColors.border,
-                              },
+                              backgroundColor: isDark ? "#1f2937" : "#f1f5f9",
+                              borderColor: currentColors.border,
+                            },
                         ]}
                         activeOpacity={0.7}
                       >
@@ -1024,9 +1025,9 @@ export default function ResourcesScreen() {
                         active
                           ? styles.pickerChipActive
                           : {
-                              backgroundColor: isDark ? "#1f2937" : "#f1f5f9",
-                              borderColor: currentColors.border,
-                            },
+                            backgroundColor: isDark ? "#1f2937" : "#f1f5f9",
+                            borderColor: currentColors.border,
+                          },
                       ]}
                     >
                       <Text
@@ -1057,9 +1058,9 @@ export default function ResourcesScreen() {
                         active
                           ? styles.pickerChipActive
                           : {
-                              backgroundColor: isDark ? "#1f2937" : "#f1f5f9",
-                              borderColor: currentColors.border,
-                            },
+                            backgroundColor: isDark ? "#1f2937" : "#f1f5f9",
+                            borderColor: currentColors.border,
+                          },
                       ]}
                     >
                       <Text
@@ -1090,9 +1091,9 @@ export default function ResourcesScreen() {
                         active
                           ? styles.pickerChipActive
                           : {
-                              backgroundColor: isDark ? "#1f2937" : "#f1f5f9",
-                              borderColor: currentColors.border,
-                            },
+                            backgroundColor: isDark ? "#1f2937" : "#f1f5f9",
+                            borderColor: currentColors.border,
+                          },
                       ]}
                     >
                       <Text
@@ -1370,12 +1371,12 @@ function FilterGroup({
                 active
                   ? styles.chipActive
                   : [
-                      styles.chipInactive,
-                      {
-                        backgroundColor: isDark ? "#1f2937" : "#f1f5f9",
-                        borderColor: currentColors.border,
-                      },
-                    ],
+                    styles.chipInactive,
+                    {
+                      backgroundColor: isDark ? "#1f2937" : "#f1f5f9",
+                      borderColor: currentColors.border,
+                    },
+                  ],
               ]}
             >
               <Text

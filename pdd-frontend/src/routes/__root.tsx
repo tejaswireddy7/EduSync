@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { Suspense, useState, useEffect, useCallback, useRef } from "react";
 import { createRootRoute, Outlet, Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
 import { PanelLeftClose, PanelLeftOpen, Sparkles, WifiOff, Zap } from "lucide-react";
@@ -38,6 +38,12 @@ import { Toaster } from "../components/ui/toast";
 import { Button } from "../components/ui/button";
 import { AnimatedNumber, PageTransition, StreakFlame } from "../components/motion";
 import { MotionShowcaseModal } from "../components/motion/MotionShowcaseModal";
+import { AppErrorBoundary, DashboardPendingSkeleton } from "../components/RouteFallbacks";
+import { useScrollToTop } from "../hooks/use-scroll-reset";
+
+const MemoizedOutlet = React.memo(function MemoizedOutlet() {
+  return <Outlet />;
+});
 
 export const Route = createRootRoute({
   component: RootLayout,
@@ -48,7 +54,9 @@ function RootLayout() {
     <PreferencesProvider>
       <ThemeProvider>
         <TooltipProvider delayDuration={200}>
-          <RootShell />
+          <AppErrorBoundary>
+            <RootShell />
+          </AppErrorBoundary>
           <Toaster position="bottom-right" />
         </TooltipProvider>
       </ThemeProvider>
@@ -79,6 +87,9 @@ function RootShell() {
   });
 
   const location = useLocation();
+  const mainScrollRef = useRef<HTMLElement>(null);
+
+  useScrollToTop(location.pathname, mainScrollRef, { focusHeading: true });
 
   const toggleSidebar = useCallback(() => {
     setSidebarCollapsed((prev) => {
@@ -338,7 +349,11 @@ function RootShell() {
   if (location.pathname.startsWith("/onboarding")) {
     return (
       <div className="min-h-[100dvh] w-full max-w-full overflow-x-clip bg-background font-sans text-text antialiased">
-        <Outlet />
+        <AppErrorBoundary resetKey={location.pathname}>
+          <Suspense fallback={<DashboardPendingSkeleton />}>
+            <MemoizedOutlet />
+          </Suspense>
+        </AppErrorBoundary>
       </div>
     );
   }
@@ -596,22 +611,24 @@ function RootShell() {
               <StreakFlame streak={progress.streak} compact />
             </button>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setMotionDemoOpen(true)}
-              className="rounded-xl gap-1.5 h-9"
-              title="Open Motion Lab"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-primary" />
-              <span className="hidden sm:inline text-xs font-semibold">Motion Lab</span>
-            </Button>
+            {import.meta.env.DEV && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setMotionDemoOpen(true)}
+                className="rounded-xl gap-1.5 h-9"
+                title="Open Motion Lab"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-primary" />
+                <span className="hidden sm:inline text-xs font-semibold">Motion Lab</span>
+              </Button>
+            )}
 
             <ThemeSwitcher />
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto overflow-x-hidden pb-20 md:pb-0">
+        <main ref={mainScrollRef} className="flex-1 overflow-y-auto overflow-x-hidden pb-20 md:pb-0">
           {isOffline && (
             <div
               role="status"
@@ -638,9 +655,13 @@ function RootShell() {
               </Button>
             </div>
           )}
-          <PageTransition routeKey={location.pathname}>
-            <Outlet />
-          </PageTransition>
+          <AppErrorBoundary resetKey={location.pathname}>
+            <PageTransition routeKey={location.pathname}>
+              <Suspense fallback={<DashboardPendingSkeleton />}>
+                <MemoizedOutlet />
+              </Suspense>
+            </PageTransition>
+          </AppErrorBoundary>
         </main>
 
         {/* Mobile Bottom Navigation */}

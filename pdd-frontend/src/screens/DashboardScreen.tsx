@@ -17,6 +17,7 @@ import { SideRail } from "../components/skillora/SideRail";
 import { ResourceHub } from "../components/skillora/ResourceHub";
 import { SurveyModal } from "../components/skillora/SurveyModal";
 import { DashboardPlanCard } from "../components/onboarding/DashboardPlanCard";
+import { DashboardWebLower } from "../components/dashboard/DashboardWebLower";
 import { useDashboardStore, themeColors, normalizeThemeId } from "../lib/store";
 
 export default function DashboardScreen() {
@@ -83,6 +84,15 @@ export default function DashboardScreen() {
             </Text>
           </View>
         )
+      ) : (Platform.OS as string) === "web" ? (
+        <div className="min-h-full bg-background text-text">
+          <div className="mx-auto w-full max-w-[1440px] px-4 pt-4 md:px-6 md:pt-5">
+            <Header />
+            <StatCards />
+          </div>
+          <DashboardPlanCard />
+          <DashboardWebLower />
+        </div>
       ) : (
         <ScrollView
           style={[styles.container, { backgroundColor: currentColors.background }]}

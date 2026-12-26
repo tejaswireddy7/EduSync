@@ -67,23 +67,30 @@ export function ResourceHub() {
 
   const dynamicResources = useMemo(() => {
     // 1. Discover verified AI web resources for the current learner's focus domain
-    const aiDiscovered = discoverAIWebResources(focusDomain, userProficiency);
-    
+    const aiDiscovered = discoverAIWebResources({
+      domain: focusDomain,
+      level: userProficiency,
+      resourceType: "All types",
+      query: "",
+      sortBy: "Trending",
+    });
+
     // 2. Map recommendation resources if present
     const storeList = store.recommendations?.resources || [];
     const fromStore: CuratedResource[] = storeList.map((res, index) => ({
       id: `hub_rec_${index}`,
       title: res.title,
-      type: res.type as any || "Guide",
+      type: (res.type as any) || "Guide",
       course: focusDomain,
       subject: focusDomain,
       level: userProficiency,
       rating: 4.8 + index * 0.05 > 5 ? 5.0 : parseFloat((4.8 + index * 0.05).toFixed(1)),
-      downloads: `${4.5 + index}k`,
+      downloads: 4500 + index * 500,
       trending: index === 0,
       author: "EduSync AI Curator",
       source: "ai_discovered",
       ai_match_percentage: 95,
+      is_ai_curated: true,
       url: "https://developer.mozilla.org/en-US/docs/Web",
     }));
 

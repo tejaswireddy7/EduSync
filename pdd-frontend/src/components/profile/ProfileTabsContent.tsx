@@ -67,6 +67,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { useDashboardStore } from "@/lib/store";
+import { computeOfflineCacheStats } from "@/lib/dashboard-helpers";
 import { loadLearningPlanLocal, loadOnboardingDraft } from "@/lib/onboarding-storage";
 import { deleteAllOnboardingDataWithRemote } from "@/lib/onboarding-sync";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -1230,6 +1231,11 @@ export function ProfileSettingsTab({
   const store = useDashboardStore();
   const savedDraft = loadOnboardingDraft(store.user?.id);
   const savedPlan = loadLearningPlanLocal(store.user?.id);
+  const [cacheClearedTick, setCacheClearedTick] = useState(0);
+  const cacheStats = useMemo(
+    () => computeOfflineCacheStats(store.cachedMaterials),
+    [store.cachedMaterials, cacheClearedTick],
+  );
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deletePhrase, setDeletePhrase] = useState("");
 
@@ -1438,6 +1444,45 @@ export function ProfileSettingsTab({
           <span className="font-medium text-text">Haptic feedback (mobile)</span>
           <Switch checked={prefs.hapticsEnabled} onCheckedChange={prefs.setHapticsEnabled} />
         </label>
+
+        {/* Data & offline */}
+        <div className="border-t border-border pt-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-text">Data &amp; offline</p>
+              <p className="text-[11px] text-text-muted">
+                Reduces images and downloads lessons for offline use.
+              </p>
+            </div>
+            <Switch
+              checked={store.lowDataMode}
+              aria-label="Enable low-data mode"
+              onCheckedChange={() => {
+                store.toggleLowDataMode();
+                toast.success(store.lowDataMode ? "Low-data mode off" : "Low-data mode enabled");
+              }}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-2/40 px-3 py-2 text-xs">
+            <span className="text-text-muted">
+              Cached data: <strong className="text-text tabular-nums">{cacheStats.formattedSize}</strong> ({cacheStats.fileCount} {cacheStats.fileCount === 1 ? "file" : "files"})
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                store.clearOfflineCache();
+                setCacheClearedTick((t) => t + 1);
+                toast.success("Offline cache cleared");
+              }}
+              className="rounded-lg bg-surface"
+            >
+              Clear cache
+            </Button>
+          </div>
+        </div>
       </div>
 
       {/* Security, Blocked Connections & Danger Zone */}
