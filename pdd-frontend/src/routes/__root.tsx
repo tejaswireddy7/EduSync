@@ -329,21 +329,8 @@ function RootShell() {
 
   if (!isAuthenticated) {
     return (
-      <div className="relative min-h-screen w-screen bg-background text-text">
-        <div className="fixed right-4 top-4 z-50 flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setMotionDemoOpen(true)}
-            className="rounded-xl gap-1.5"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-primary" />
-            <span className="hidden sm:inline text-xs font-semibold">Motion Lab</span>
-          </Button>
-          <ThemeSwitcher />
-        </div>
+      <div className="relative min-h-[100dvh] w-full max-w-full overflow-x-clip bg-background text-text">
         <AuthScreen onSuccess={() => { }} />
-        <MotionShowcaseModal open={motionDemoOpen} onOpenChange={setMotionDemoOpen} />
       </div>
     );
   }
@@ -352,7 +339,7 @@ function RootShell() {
   const earlierNotifs = notifications.filter((n) => n.group === "Earlier");
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-background font-sans text-text antialiased">
+    <div className="flex h-screen w-full max-w-full overflow-hidden bg-background font-sans text-text antialiased">
       {/* Desktop Collapsible Sidebar */}
       <aside
         className={`hidden md:flex md:flex-col border-r border-border bg-surface shadow-xs shrink-0 transition-[width] duration-200 ${sidebarCollapsed ? "md:w-[76px]" : "md:w-64"

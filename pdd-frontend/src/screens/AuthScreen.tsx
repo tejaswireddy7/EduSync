@@ -17,6 +17,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import logo from "../assets/logo.png";
 import { useDashboardStore } from "../lib/store";
 import { supabase } from "../lib/supabase";
+import { AuthWeb } from "../components/auth/AuthWeb";
 
 interface AuthScreenProps {
   onSuccess: () => void;
@@ -24,6 +25,9 @@ interface AuthScreenProps {
 
 export default function AuthScreen({ onSuccess }: AuthScreenProps) {
   const store = useDashboardStore();
+  if ((Platform.OS as string) === "web") {
+    return <AuthWeb onSuccess={onSuccess} />;
+  }
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
